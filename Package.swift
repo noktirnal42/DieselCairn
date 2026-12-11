@@ -13,7 +13,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "DieselCairnModels", path: "Sources/DieselCairnModels", sources: ["VehicleModel.swift", "VehicleProfile.swift", "J1708Model.swift", "RangeEligibilityChecklist.swift", "ModulePairingInventory.swift"]),
-        .target(name: "DieselCairnCore", dependencies: ["DieselCairnModels"], path: "Sources/DieselCairnCore", sources: ["AdapterDriver.swift", "SLCANDriver.swift", "AdapterFrameCodec.swift", "ConnectionManager.swift", "DiagnosticSimulator.swift", "J1939Decoder.swift", "VINDecoder.swift"]),
+        .target(name: "DieselCairnCore", dependencies: ["DieselCairnModels"], path: "Sources/DieselCairnCore", sources: ["AdapterDriver.swift", "AdapterCatalogue.swift", "SLCANDriver.swift", "AdapterFrameCodec.swift", "ConnectionManager.swift", "DiagnosticSimulator.swift", "J1939Decoder.swift", "VINDecoder.swift"]),
         .target(name: "DieselCairnUI", dependencies: ["DieselCairnCore", "DieselCairnModels"], path: "Sources/SharedUI", sources: ["DieselCairnRootView.swift", "Brand.swift", "FlashPackage.swift"]),
         .executableTarget(name: "DieselCairnMac", dependencies: ["DieselCairnUI", "DieselCairnCore"], path: "Sources/MacOS", sources: ["AppMain.swift"]),
         .executableTarget(name: "DieselCairnMobile", dependencies: ["DieselCairnUI", "DieselCairnCore"], path: "Sources/iOS", sources: ["AppEntry.swift"]),
