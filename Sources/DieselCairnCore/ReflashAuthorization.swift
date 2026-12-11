@@ -56,13 +56,17 @@ public struct ReflashTargetIdentity: Codable, Equatable, Hashable, Sendable, Cus
     public var identifier: String {
         var components = [
             "reflash",
+            "v2",
             Self.encodeIdentifierComponent(module.rawValue),
-            Self.encodeIdentifierComponent(moduleSerial),
-            Self.encodeIdentifierComponent(calibrationID),
+            String(modelYear),
+            Self.encodeIdentifierComponent(make.trimmingCharacters(in: .whitespacesAndNewlines)),
+            Self.encodeIdentifierComponent(model.trimmingCharacters(in: .whitespacesAndNewlines)),
+            Self.encodeIdentifierComponent(moduleSerial.trimmingCharacters(in: .whitespacesAndNewlines)),
+            Self.encodeIdentifierComponent(calibrationID.trimmingCharacters(in: .whitespacesAndNewlines)),
             Self.encodeIdentifierComponent(vehicleVINDigest.hexadecimalValue)
         ]
         if module == .transmissionTCM, let transmissionSerial {
-            components.append(Self.encodeIdentifierComponent(transmissionSerial))
+            components.append(Self.encodeIdentifierComponent(transmissionSerial.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
         return components.joined(separator: ":")
     }
@@ -99,6 +103,10 @@ public struct ReflashTargetIdentity: Codable, Equatable, Hashable, Sendable, Cus
            (transmissionSerial ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             issues.append("transmissionSerial must be recorded for a TCM target")
         }
+        if module == .engineECM,
+           !(transmissionSerial ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            issues.append("transmissionSerial must not be set for an Engine ECM target")
+        }
         return issues
     }
 }
@@ -117,8 +125,7 @@ public enum ReflashTargetIdentityError: Error, Equatable, Hashable, Sendable, Lo
 /// Builds an exact target from the persisted vehicle record without retaining a plaintext VIN.
 public enum ReflashTargetIdentityBuilder {
     public static func build(vehicle: VehicleProfile, module: ReflashModuleKind) throws -> ReflashTargetIdentity {
-        let vin = vehicle.vin.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !vin.isEmpty else {
+        guard let vin = try? VINDecoder.validatedVIN(vehicle.vin) else {
             throw ReflashTargetIdentityError.unresolvedFields(["vin"])
         }
         guard let modelYear = Int(vehicle.year.trimmingCharacters(in: .whitespacesAndNewlines)), modelYear > 0 else {
@@ -207,6 +214,88 @@ public struct ReflashAuthorizationRecord: Codable, Equatable, Hashable, Sendable
         self.authorizedAt = authorizedAt
         self.protocolAuthenticationStatus = protocolAuthenticationStatus
         self.protocolAuthenticationSummary = protocolAuthenticationSummary
+    }
+}
+
+public struct ReflashAuthorizationEvidenceAudit: Codable, Equatable, Hashable, Sendable {
+    public let identifierDigest: ArtifactDigest
+    public let kind: AuthorizationEvidenceKind
+    public let status: AuthorizationEvidenceStatus
+    public let scope: String
+    public let targetIdentifier: String
+    public let issuerDigest: ArtifactDigest
+    public let issuedAt: Date
+    public let expiresAt: Date?
+    public let documentDigest: ArtifactDigest?
+
+    public init(
+        identifierDigest: ArtifactDigest,
+        kind: AuthorizationEvidenceKind,
+        status: AuthorizationEvidenceStatus,
+        scope: String,
+        targetIdentifier: String,
+        issuerDigest: ArtifactDigest,
+        issuedAt: Date,
+        expiresAt: Date?,
+        documentDigest: ArtifactDigest?
+    ) {
+        self.identifierDigest = identifierDigest
+        self.kind = kind
+        self.status = status
+        self.scope = scope
+        self.targetIdentifier = targetIdentifier
+        self.issuerDigest = issuerDigest
+        self.issuedAt = issuedAt
+        self.expiresAt = expiresAt
+        self.documentDigest = documentDigest
+    }
+}
+
+public struct ReflashAuthorizationAuditRecord: Codable, Equatable, Hashable, Sendable {
+    public let authorizationID: UUID
+    public let policyIdentifier: String
+    public let evidence: [ReflashAuthorizationEvidenceAudit]
+    public let authorizedAt: Date
+    public let protocolAuthenticationStatus: ReflashProtocolAuthenticationStatus
+    public let protocolAuthenticationSummary: String
+
+    public init(
+        authorizationID: UUID,
+        policyIdentifier: String,
+        evidence: [ReflashAuthorizationEvidenceAudit],
+        authorizedAt: Date,
+        protocolAuthenticationStatus: ReflashProtocolAuthenticationStatus,
+        protocolAuthenticationSummary: String
+    ) {
+        self.authorizationID = authorizationID
+        self.policyIdentifier = policyIdentifier
+        self.evidence = evidence
+        self.authorizedAt = authorizedAt
+        self.protocolAuthenticationStatus = protocolAuthenticationStatus
+        self.protocolAuthenticationSummary = protocolAuthenticationSummary
+    }
+
+    public init(record: ReflashAuthorizationRecord) {
+        self.init(
+            authorizationID: record.authorizationID,
+            policyIdentifier: record.policyIdentifier,
+            evidence: record.evidence.map { evidence in
+                ReflashAuthorizationEvidenceAudit(
+                    identifierDigest: ReflashDigest.sha256(Data(evidence.identifier.utf8)),
+                    kind: evidence.kind,
+                    status: evidence.status,
+                    scope: evidence.scope,
+                    targetIdentifier: evidence.targetIdentifier ?? "",
+                    issuerDigest: ReflashDigest.sha256(Data(evidence.issuer.utf8)),
+                    issuedAt: evidence.issuedAt,
+                    expiresAt: evidence.expiresAt,
+                    documentDigest: evidence.documentDigest
+                )
+            },
+            authorizedAt: record.authorizedAt,
+            protocolAuthenticationStatus: record.protocolAuthenticationStatus,
+            protocolAuthenticationSummary: record.protocolAuthenticationSummary
+        )
     }
 }
 
@@ -383,7 +472,7 @@ public enum ReflashAuthorizer {
 
 enum ReflashDigest {
     static func isValidSHA256(_ value: String) -> Bool {
-        value.count == 64 && value.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+        value.count == 64 && value.allSatisfy { "0123456789abcdef".contains($0) }
     }
 
     static func sha256(_ data: Data) -> ArtifactDigest {

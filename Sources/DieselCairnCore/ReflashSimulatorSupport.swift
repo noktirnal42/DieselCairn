@@ -14,8 +14,10 @@ extension DiagnosticSimulator {
                 && canControllerPowered
                 && transceiverConnected
                 && adapterFirmwareRunning,
+            adapterHeartbeatAlive: adapterMCUPowered && adapterFirmwareRunning,
             adapterAndBusBitratesMatch: bitrate == busBitrate,
             moduleNodeOnline: module == .engineECM ? ecuNodeOnline : tcmNodeOnline,
+            ignitionState: .run,
             supplyVoltage: simulatedSupplyVoltage,
             maximumPowerInterruptionMilliseconds: 0,
             fixtureIdentifier: "diagnostic-simulator.default"

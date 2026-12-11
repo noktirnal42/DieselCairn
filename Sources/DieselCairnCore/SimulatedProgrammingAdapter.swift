@@ -5,10 +5,15 @@ public enum SimulatedProgrammingFault: String, Codable, Equatable, Hashable, Sen
     case none
     case identityMismatch
     case backupReadFailure
+    case backupCapabilityMissing
     case programWriteFailure
     case allWriteFailure
+    case powerSagDuringWrite
+    case linkLossDuringWrite
     case readbackMismatchOnce
     case verificationFailureKnownGood
+    case criticalFaultBeforeWrite
+    case criticalFaultAfterWrite
 }
 
 public enum SimulatedProgrammingError: Error, Equatable, Hashable, Sendable, LocalizedError {
@@ -33,6 +38,8 @@ public actor SimulatedProgrammingAdapter: ProgrammingProtocolAdapter {
     private let fault: SimulatedProgrammingFault
     private var currentCalibration: Data
     private var verificationCount = 0
+    private var hasProgrammed = false
+    private var hasRolledBack = false
     public private(set) var identityReadCount = 0
     public private(set) var programWriteCount = 0
     public private(set) var rollbackWriteCount = 0
@@ -49,13 +56,7 @@ public actor SimulatedProgrammingAdapter: ProgrammingProtocolAdapter {
     }
 
     public func plannedSteps(for operation: ProgrammingOperation) async throws -> [ProgrammingStep] {
-        [
-            ProgrammingStep(identifier: "simulator.validate", summary: "Validate the exact simulator target and artifact digest."),
-            ProgrammingStep(identifier: "simulator.backup", summary: "Capture an immutable in-memory original image."),
-            ProgrammingStep(identifier: "simulator.program", summary: "Replace the in-memory simulator image."),
-            ProgrammingStep(identifier: "simulator.verify", summary: "Read back and compare the simulator image digest."),
-            ProgrammingStep(identifier: "simulator.handshake", summary: "Observe the in-memory simulator state.")
-        ]
+        ReflashProgrammingPlanBuilder.simulatorSteps
     }
 
     public func readIdentity() async throws -> ProgrammingTargetDescriptor {
@@ -85,6 +86,45 @@ public actor SimulatedProgrammingAdapter: ProgrammingProtocolAdapter {
         )
     }
 
+    public func validateRollbackReadiness() async throws -> ProgrammingHandshakeResult {
+        if fault == .backupReadFailure || fault == .backupCapabilityMissing {
+            return ProgrammingHandshakeResult(
+                passed: false,
+                moduleState: .indeterminate,
+                summary: "The simulator backup/rollback capability self-check failed."
+            )
+        }
+        return ProgrammingHandshakeResult(
+            passed: true,
+            moduleState: .knownGood,
+            summary: "The simulator adapter exposes an in-memory backup, restore, and readback-verification path."
+        )
+    }
+
+    public func readFaults() async throws -> [ProgrammingFaultObservation] {
+        if fault == .criticalFaultBeforeWrite {
+            return [
+                ProgrammingFaultObservation(
+                    source: "SIMULATOR DM1",
+                    code: "SPN 0 · FMI 0",
+                    severity: .critical,
+                    summary: "Simulator critical fault present before programming."
+                )
+            ]
+        }
+        if (fault == .criticalFaultAfterWrite || fault == .readbackMismatchOnce), hasProgrammed, !hasRolledBack {
+            return [
+                ProgrammingFaultObservation(
+                    source: "SIMULATOR DM2",
+                    code: "SPN 0 · FMI 0",
+                    severity: .critical,
+                    summary: "Simulator critical fault appeared after programming."
+                )
+            ]
+        }
+        return []
+    }
+
     public func writeCalibration(_ artifact: CalibrationArtifact) async throws -> ProgrammingWriteResult {
         let isRollback = artifact.purpose == .rollback
         if isRollback {
@@ -93,29 +133,69 @@ public actor SimulatedProgrammingAdapter: ProgrammingProtocolAdapter {
             programWriteCount += 1
         }
 
-        if fault == .allWriteFailure {
+        if isRollback {
+            if fault == .allWriteFailure {
+                return ProgrammingWriteResult(
+                    outcome: .failure,
+                    moduleState: .indeterminate,
+                    summary: "The simulator adapter rejected the rollback write.",
+                    conditionSamples: [conditionSample(voltage: 13.8, linkAlive: false, heartbeatAlive: false)]
+                )
+            }
+            currentCalibration = artifact.bytes
+            hasRolledBack = true
+            hasProgrammed = false
             return ProgrammingWriteResult(
-                outcome: .failure,
-                moduleState: .indeterminate,
-                summary: "The simulator adapter rejected every write."
-            )
-        }
-        if fault == .programWriteFailure, !isRollback {
-            return ProgrammingWriteResult(
-                outcome: .failure,
-                moduleState: .partiallyWritten,
-                summary: "The simulator adapter lost the link during the simulated program write."
+                outcome: .success,
+                moduleState: .knownGood,
+                summary: "The simulator adapter restored the original in-memory image.",
+                conditionSamples: [conditionSample(voltage: 13.8, linkAlive: true, heartbeatAlive: true)]
             )
         }
 
-        currentCalibration = artifact.bytes
-        return ProgrammingWriteResult(
-            outcome: .success,
-            moduleState: .knownGood,
-            summary: isRollback
-                ? "The simulator adapter restored the original in-memory image."
-                : "The simulator adapter replaced the in-memory image."
-        )
+        switch fault {
+        case .allWriteFailure:
+            return ProgrammingWriteResult(
+                outcome: .failure,
+                moduleState: .indeterminate,
+                summary: "The simulator adapter rejected every write and lost the link.",
+                conditionSamples: [conditionSample(voltage: 13.8, linkAlive: false, heartbeatAlive: false)]
+            )
+        case .programWriteFailure:
+            currentCalibration = partialImage(from: artifact.bytes)
+            return ProgrammingWriteResult(
+                outcome: .failure,
+                moduleState: .partiallyWritten,
+                summary: "The simulator adapter lost the link during the simulated program write.",
+                conditionSamples: [conditionSample(voltage: 13.8, linkAlive: false, heartbeatAlive: true)]
+            )
+        case .powerSagDuringWrite:
+            currentCalibration = partialImage(from: artifact.bytes)
+            return ProgrammingWriteResult(
+                outcome: .failure,
+                moduleState: .partiallyWritten,
+                summary: "The simulator fixture power sagged below the configured fixture threshold during the write.",
+                conditionSamples: [conditionSample(voltage: 11.0, linkAlive: true, heartbeatAlive: true)]
+            )
+        case .linkLossDuringWrite:
+            currentCalibration = partialImage(from: artifact.bytes)
+            return ProgrammingWriteResult(
+                outcome: .failure,
+                moduleState: .indeterminate,
+                summary: "The simulator adapter link was lost during the write.",
+                conditionSamples: [conditionSample(voltage: 13.8, linkAlive: false, heartbeatAlive: true)]
+            )
+        default:
+            currentCalibration = artifact.bytes
+            hasProgrammed = true
+            hasRolledBack = false
+            return ProgrammingWriteResult(
+                outcome: .success,
+                moduleState: .knownGood,
+                summary: "The simulator adapter replaced the in-memory image.",
+                conditionSamples: [conditionSample(voltage: 13.8, linkAlive: true, heartbeatAlive: true)]
+            )
+        }
     }
 
     public func verifyReadback(expected: CalibrationArtifact) async throws -> ProgrammingVerification {
@@ -170,6 +250,25 @@ public actor SimulatedProgrammingAdapter: ProgrammingProtocolAdapter {
             passed: true,
             moduleState: .knownGood,
             summary: "The simulator post-write state is known-good."
+        )
+    }
+
+    private func partialImage(from bytes: Data) -> Data {
+        let prefixLength = max(1, bytes.count / 2)
+        return bytes.prefix(prefixLength) + Data([0x5A])
+    }
+
+    private func conditionSample(
+        voltage: Double,
+        linkAlive: Bool,
+        heartbeatAlive: Bool
+    ) -> ProgrammingConditionSample {
+        ProgrammingConditionSample(
+            timestamp: .now,
+            supplyVoltage: voltage,
+            maximumPowerInterruptionMilliseconds: 0,
+            adapterLinkAlive: linkAlive,
+            adapterHeartbeatAlive: heartbeatAlive
         )
     }
 

@@ -78,15 +78,73 @@ public struct CanTraceFixture: Codable {
 
 public enum FlashPackageBuilderError: Error, Equatable, Hashable, Sendable, LocalizedError {
     case emptyPayload
+    case payloadTooLarge
 
     public var errorDescription: String? {
-        "A flash project requires a non-empty source payload."
+        switch self {
+        case .emptyPayload:
+            "A flash project requires a non-empty source payload."
+        case .payloadTooLarge:
+            "A flash project payload must be 64 MiB or smaller."
+        }
+    }
+}
+
+public struct FlashProjectValidationResult: Equatable, Sendable {
+    public let valid: Bool
+    public let blockers: [String]
+
+    public init(valid: Bool, blockers: [String]) {
+        self.valid = valid
+        self.blockers = blockers
+    }
+}
+
+public enum FlashProjectValidator {
+    public static let maximumPayloadByteCount = 64 * 1024 * 1024
+
+    public static func isProjectOnlyStatus(_ status: String) -> Bool {
+        status == "PROJECT_ONLY" || status.hasPrefix("PROJECT_ONLY — ")
+    }
+
+    public static func validate(_ project: FlashProjectManifest) -> FlashProjectValidationResult {
+        var blockers: [String] = []
+        if project.format != "DieselCairn Flash Project" {
+            blockers.append("format must be 'DieselCairn Flash Project'.")
+        }
+        if project.formatVersion != 1 {
+            blockers.append("formatVersion must be 1.")
+        }
+        guard let payload = Data(base64Encoded: project.payloadBase64), !payload.isEmpty else {
+            blockers.append("payloadBase64 must decode to a non-empty payload.")
+            return FlashProjectValidationResult(valid: false, blockers: blockers)
+        }
+        if payload.count > maximumPayloadByteCount {
+            blockers.append("payload must be 64 MiB or smaller.")
+        }
+        if project.payloadByteCount != payload.count {
+            blockers.append("payloadByteCount does not match the decoded payload.")
+        }
+        let digest = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+        if project.sha256 != digest {
+            blockers.append("sha256 does not match the decoded payload.")
+        }
+        if project.executionProfile != "UNASSIGNED" {
+            blockers.append("executionProfile must be 'UNASSIGNED' for a project-only manifest.")
+        }
+        if !isProjectOnlyStatus(project.status) {
+            blockers.append("status must identify a PROJECT_ONLY manifest.")
+        }
+        return FlashProjectValidationResult(valid: blockers.isEmpty, blockers: blockers)
     }
 }
 
 public enum FlashPackageBuilder {
     public static func build(vehicle: VehicleProfile, module: String, filename: String, payload: Data, notes: String) throws -> Data {
         guard !payload.isEmpty else { throw FlashPackageBuilderError.emptyPayload }
+        guard payload.count <= FlashProjectValidator.maximumPayloadByteCount else {
+            throw FlashPackageBuilderError.payloadTooLarge
+        }
         let manifest = FlashProjectManifest(
             format: "DieselCairn Flash Project", formatVersion: 1, projectID: UUID(), createdAt: .now,
             vehicle: vehicle, module: module, sourceFileName: filename, payloadByteCount: payload.count,

@@ -20,12 +20,15 @@ final class FlashStudioSessionTests: XCTestCase {
         let target = makeTarget()
         let session = FlashStudioSession()
         session.recordSimulatorAuthorization(target: target)
+        let payload = ReflashPayload(fileName: "fixture.bin", bytes: Data("fixture".utf8))
+        await session.prepareSimulatorPlan(payload: payload, target: target)
 
         await session.runSimulatorDryRun(
-            payload: ReflashPayload(fileName: "fixture.bin", bytes: Data("fixture".utf8)),
+            payload: payload,
             target: target,
             operatorIdentifier: "test-operator",
             operatorConsent: true,
+            approvedPlanDigest: session.programPlan!.digest,
             simulator: DiagnosticSimulator()
         )
 
@@ -42,12 +45,15 @@ final class FlashStudioSessionTests: XCTestCase {
         simulator.startVirtualSession()
         let session = FlashStudioSession()
         session.recordSimulatorAuthorization(target: target)
+        let payload = ReflashPayload(fileName: "fixture.bin", bytes: Data("fixture".utf8))
+        await session.prepareSimulatorPlan(payload: payload, target: target)
 
         await session.runSimulatorDryRun(
-            payload: ReflashPayload(fileName: "fixture.bin", bytes: Data("fixture".utf8)),
+            payload: payload,
             target: target,
             operatorIdentifier: "test-operator",
             operatorConsent: false,
+            approvedPlanDigest: session.programPlan!.digest,
             simulator: simulator
         )
 
@@ -61,19 +67,22 @@ final class FlashStudioSessionTests: XCTestCase {
         simulator.startVirtualSession()
         let session = FlashStudioSession()
         session.recordSimulatorAuthorization(target: target)
+        let payload = ReflashPayload(fileName: "fixture.bin", bytes: Data("fixture".utf8))
+        await session.prepareSimulatorPlan(payload: payload, target: target)
 
         await session.runSimulatorDryRun(
-            payload: ReflashPayload(fileName: "fixture.bin", bytes: Data("fixture".utf8)),
+            payload: payload,
             target: target,
             operatorIdentifier: "test-operator",
             operatorConsent: true,
+            approvedPlanDigest: session.programPlan!.digest,
             simulator: simulator
         )
 
         XCTAssertEqual(session.dryRunState, .completed)
         XCTAssertTrue(session.preflightReport?.passed == true)
         XCTAssertEqual(session.operationLog?.finalState, .completed)
-        XCTAssertEqual(session.operationLog?.rollbackAvailability, .ready)
+        XCTAssertEqual(session.operationLog?.rollbackAvailability, .unavailable)
         XCTAssertEqual(session.operationLog?.protocolAuthenticationStatus, .notAttempted)
     }
 

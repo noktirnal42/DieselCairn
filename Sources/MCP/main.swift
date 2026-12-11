@@ -234,58 +234,62 @@ private final class DieselCairnMCPServer {
             ]
             if let record = result.record { response["authorization"] = try jsonObject(record) }
             return json(response)
+        case "reflash_plan":
+            let authorization = try reflashAuthorization(id: a["authorizationId"])
+            let project = try reflashProject(from: a["projectJSON"])
+            guard authorization.target == project.target else {
+                throw MCPError.invalid("The authorization does not match the flash project's exact target.")
+            }
+            let authorizationBlockers = ReflashAuthorizer.validationBlockers(
+                for: authorization,
+                target: project.target,
+                policy: .simulatorAdministrative
+            )
+            guard authorizationBlockers.isEmpty else {
+                throw MCPError.invalid(authorizationBlockers.joined(separator: " "))
+            }
+            let payload = ReflashPayload(fileName: project.manifest.sourceFileName, bytes: project.payload)
+            let plan = try await simulatorReflashPlan(target: project.target, payload: payload)
+            return json([
+                "plan": try jsonObject(plan),
+                "planDigest": plan.digest,
+                "targetIdentifier": project.target.identifier,
+                "payloadDigest": payload.digest.hexadecimalValue,
+                "administrativeEvidenceOnly": true,
+                "protocolAuthenticationStatus": "notAttempted",
+                "liveWriteAuthorized": false
+            ])
         case "reflash_write":
-            guard let authorizationText = a["authorizationId"]?.string,
-                  let authorizationID = UUID(uuidString: authorizationText),
-                  let authorization = reflashAuthorizations[authorizationID] else {
-                throw MCPError.invalid("Pass the authorizationId returned by reflash_authorize.")
+            let authorization = try reflashAuthorization(id: a["authorizationId"])
+            let project = try reflashProject(from: a["projectJSON"])
+            guard authorization.target == project.target else {
+                throw MCPError.invalid("The authorization does not match the flash project's exact target.")
             }
-            guard let projectText = a["projectJSON"]?.string,
-                  let projectData = projectText.data(using: .utf8) else {
-                throw MCPError.invalid("Pass a valid DieselCairn Flash Project JSON document.")
-            }
-            let projectDecoder = JSONDecoder()
-            projectDecoder.dateDecodingStrategy = .iso8601
-            guard let project = try? projectDecoder.decode(FlashProjectManifest.self, from: projectData) else {
-                throw MCPError.invalid("Pass a valid DieselCairn Flash Project JSON document.")
-            }
-            guard project.format == "DieselCairn Flash Project", project.formatVersion == 1 else {
-                throw MCPError.invalid("Only DieselCairn Flash Project format version 1 is supported by the simulator reflash workflow.")
-            }
-            guard let payload = Data(base64Encoded: project.payloadBase64), !payload.isEmpty else {
-                throw MCPError.invalid("The flash project payload is missing or empty.")
-            }
-            guard project.payloadByteCount == payload.count else {
-                throw MCPError.invalid("The flash project payload byte count does not match its manifest.")
-            }
-            guard project.executionProfile == "UNASSIGNED", project.status.contains("PROJECT_ONLY") else {
-                throw MCPError.invalid("The simulator reflash workflow accepts only project-only manifests with an unassigned execution profile.")
-            }
-            let actualDigest = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
-            guard actualDigest.caseInsensitiveCompare(project.sha256) == .orderedSame else {
-                throw MCPError.invalid("The flash project payload SHA-256 does not match its manifest.")
-            }
-            let module: ReflashModuleKind
-            switch project.module {
-            case "Engine ECM": module = .engineECM
-            case "Transmission TCM": module = .transmissionTCM
-            default: throw MCPError.invalid("The flash project module must be 'Engine ECM' or 'Transmission TCM' for a simulator reflash dry run.")
-            }
-            let target = try ReflashTargetIdentityBuilder.build(vehicle: project.vehicle, module: module)
             let mode = try reflashMode(from: a["mode"])
             let fault = try reflashFault(from: a["simulatorFault"])
-            let operatorIdentifier = a["operatorIdentifier"]?.string ?? ""
-            let operatorConsent = a["operatorConsent"]?.bool ?? false
+            guard let approvedPlanDigest = a["approvedPlanDigest"]?.string else {
+                throw MCPError.invalid("Pass the approvedPlanDigest returned by reflash_plan.")
+            }
+            let operatorIdentifier = try optionalString(a["operatorIdentifier"], field: "operatorIdentifier") ?? ""
+            let operatorConsent = try optionalBool(a["operatorConsent"], field: "operatorConsent") ?? false
+            let payload = ReflashPayload(fileName: project.manifest.sourceFileName, bytes: project.payload)
+            if mode == .simulator {
+                let expectedPlan = try await simulatorReflashPlan(target: project.target, payload: payload)
+                guard approvedPlanDigest == expectedPlan.digest else {
+                    throw MCPError.invalid("The approved plan digest does not match the plan for this exact target and payload.")
+                }
+            }
             let request = ReflashWriteRequest(
                 mode: mode,
-                target: target,
-                payload: ReflashPayload(fileName: project.sourceFileName, bytes: payload),
+                target: project.target,
+                payload: payload,
                 operatorIdentifier: operatorIdentifier,
                 operatorConsent: operatorConsent,
-                simulatorSnapshot: simulator.reflashSimulatorSnapshot(for: module)
+                approvedPlanDigest: approvedPlanDigest,
+                simulatorSnapshot: simulator.reflashSimulatorSnapshot(for: project.target.module)
             )
-            let profile = ReflashTargetProfile.simulator(target: target)
-            let adapter = SimulatedProgrammingAdapter(targetIdentity: target, fault: fault)
+            let profile = ReflashTargetProfile.simulator(target: project.target)
+            let adapter = SimulatedProgrammingAdapter(targetIdentity: project.target, fault: fault)
             let outcome = await ReflashProgrammingEngine().execute(
                 request: request,
                 authorization: authorization,
@@ -299,24 +303,50 @@ private final class DieselCairnMCPServer {
                 "logDigestValid": outcome.operationLog.hasValidDigest,
                 "boundary": "SIMULATOR only; no CAN/J1708 frame, seed/key, OEM tool, or physical module was written."
             ])
+        case "reflash_operation_log":
+            guard let operationText = a["operationId"]?.string,
+                  let operationID = UUID(uuidString: operationText),
+                  let operationLog = reflashOperationLogs[operationID] else {
+                throw MCPError.invalid("Pass an operationId returned by reflash_write.")
+            }
+            return json([
+                "operationLog": try jsonObject(operationLog),
+                "logDigestValid": operationLog.hasValidDigest,
+                "retention": "In-memory only for this MCP process; no durable export store is implemented."
+            ])
         case "flash_build_project":
-            guard let base64 = a["payloadBase64"]?.string, let payload = Data(base64Encoded: base64), !payload.isEmpty else { throw MCPError.invalid("Pass a non-empty payloadBase64 value.") }
-            guard payload.count <= 64 * 1024 * 1024 else { throw MCPError.invalid("Flash source files must be 64 MiB or smaller.") }
+            guard let base64 = a["payloadBase64"]?.string else { throw MCPError.invalid("payloadBase64 must be a string.") }
+            let maximumEncodedLength = ((FlashProjectValidator.maximumPayloadByteCount + 2) / 3) * 4
+            guard base64.utf8.count <= maximumEncodedLength else { throw MCPError.invalid("Flash source files must be 64 MiB or smaller.") }
+            guard let payload = Data(base64Encoded: base64), !payload.isEmpty else { throw MCPError.invalid("Pass a non-empty payloadBase64 value.") }
+            guard payload.count <= FlashProjectValidator.maximumPayloadByteCount else { throw MCPError.invalid("Flash source files must be 64 MiB or smaller.") }
             let module = a["module"]?.string ?? "unassigned"
             let filename = a["filename"]?.string ?? "source.bin"
             let notes = a["notes"]?.string ?? ""
             let data = try FlashPackageBuilder.build(vehicle: profile, module: module, filename: filename, payload: payload, notes: notes)
             return String(decoding: data, as: UTF8.self)
         case "flash_validate_project":
-            guard let raw = a["projectJSON"]?.string, let data = raw.data(using: .utf8),
-                  let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let payload64 = object["payloadBase64"] as? String, let payload = Data(base64Encoded: payload64),
-                  let expected = object["sha256"] as? String else { throw MCPError.invalid("Project JSON is missing a valid payloadBase64 or SHA-256.") }
-            let actual = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
-            let format = object["format"] as? String ?? ""
-            let version = object["formatVersion"] as? Int ?? 0
-            let valid = format == "DieselCairn Flash Project" && version == 1 && actual.caseInsensitiveCompare(expected) == .orderedSame
-            return json(["validProject": valid, "format": format, "formatVersion": version, "payloadBytes": payload.count, "sha256Matches": actual.caseInsensitiveCompare(expected) == .orderedSame, "execution": "PROJECT_ONLY; this server has no live ECM/TCM write tool."])
+            guard let raw = a["projectJSON"]?.string,
+                  let data = raw.data(using: .utf8),
+                  raw.utf8.count <= MCPFrameParser.maximumContentLength else {
+                throw MCPError.invalid("Project JSON is missing or exceeds the MCP request-size limit.")
+            }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            guard let project = try? decoder.decode(FlashProjectManifest.self, from: data) else {
+                throw MCPError.invalid("Pass a valid DieselCairn Flash Project JSON document.")
+            }
+            let validation = FlashProjectValidator.validate(project)
+            let payloadBytes = Data(base64Encoded: project.payloadBase64)?.count ?? 0
+            return json([
+                "validProject": validation.valid,
+                "blockers": validation.blockers,
+                "format": project.format,
+                "formatVersion": project.formatVersion,
+                "payloadBytes": payloadBytes,
+                "sha256Matches": !validation.blockers.contains { $0.contains("sha256") },
+                "execution": "PROJECT_ONLY; this server has no live ECM/TCM write tool."
+            ])
         case "flash_write_capability":
             return json(["available": false, "reason": "No authorized RE300 ECM/TCM live programming transport, verified calibration, exact module identity, or recovery workflow is implemented. No live write command is exposed; reflash_write is simulator-only.", "simulatorReflashAvailable": true])
         case "app_get_sections":
@@ -353,14 +383,15 @@ private final class DieselCairnMCPServer {
         guard let object = value?.object else { throw MCPError.invalid("Pass a target object with an exact VIN digest and module identity.") }
         guard let vinDigest = object["vehicleVINDigest"]?.string,
               vinDigest.count == 64,
-              vinDigest.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else {
+              vinDigest.allSatisfy({ "0123456789abcdef".contains($0) }) else {
             throw MCPError.invalid("target.vehicleVINDigest must be a lowercase 64-character SHA-256 digest. Plaintext VINs are not accepted by the reflash tool.")
         }
         guard let yearValue = object["modelYear"]?.number,
               yearValue.isFinite,
               yearValue.rounded(.towardZero) == yearValue,
-              yearValue > 0 else {
-            throw MCPError.invalid("target.modelYear must be a positive integer.")
+              let modelYear = Int(exactly: yearValue),
+              (1886...9999).contains(modelYear) else {
+            throw MCPError.invalid("target.modelYear must be an integer from 1886 through 9999.")
         }
         guard let make = object["make"]?.string,
               let model = object["model"]?.string,
@@ -371,9 +402,9 @@ private final class DieselCairnMCPServer {
             throw MCPError.invalid("The target object must include make, model, module, moduleSerial, and calibrationID.")
         }
         let transmissionSerial = object["transmissionSerial"]?.string
-        return ReflashTargetIdentity(
+        let target = ReflashTargetIdentity(
             vehicleVINDigest: ArtifactDigest(algorithm: .sha256, hexadecimalValue: vinDigest),
-            modelYear: Int(yearValue),
+            modelYear: modelYear,
             make: make,
             model: model,
             module: module,
@@ -381,6 +412,71 @@ private final class DieselCairnMCPServer {
             calibrationID: calibrationID,
             transmissionSerial: transmissionSerial
         )
+        let issues = target.validationIssues()
+        guard issues.isEmpty else {
+            throw MCPError.invalid("The target identity is incomplete: \(issues.joined(separator: ", ")).")
+        }
+        return target
+    }
+
+    private func reflashProject(
+        from value: JSONValue?
+    ) throws -> (manifest: FlashProjectManifest, payload: Data, target: ReflashTargetIdentity) {
+        guard let projectText = value?.string,
+              projectText.data(using: .utf8) != nil else {
+            throw MCPError.invalid("Pass a valid DieselCairn Flash Project JSON document.")
+        }
+        let projectByteCount = projectText.utf8.count
+        guard projectByteCount <= MCPFrameParser.maximumContentLength else {
+            throw MCPError.invalid("The flash project JSON document exceeds the MCP request-size limit.")
+        }
+        guard let projectData = projectText.data(using: .utf8) else {
+            throw MCPError.invalid("Pass a valid DieselCairn Flash Project JSON document.")
+        }
+        let projectDecoder = JSONDecoder()
+        projectDecoder.dateDecodingStrategy = .iso8601
+        guard let project = try? projectDecoder.decode(FlashProjectManifest.self, from: projectData) else {
+            throw MCPError.invalid("Pass a valid DieselCairn Flash Project JSON document.")
+        }
+        let validation = FlashProjectValidator.validate(project)
+        guard validation.valid else {
+            throw MCPError.invalid(validation.blockers.joined(separator: " "))
+        }
+        let maximumEncodedLength = ((FlashProjectValidator.maximumPayloadByteCount + 2) / 3) * 4
+        guard project.payloadBase64.utf8.count <= maximumEncodedLength else {
+            throw MCPError.invalid("The flash project payload exceeds the 64 MiB limit.")
+        }
+        guard let payload = Data(base64Encoded: project.payloadBase64), !payload.isEmpty else {
+            throw MCPError.invalid("The flash project payload is missing or empty.")
+        }
+        let module: ReflashModuleKind
+        switch project.module {
+        case "Engine ECM": module = .engineECM
+        case "Transmission TCM": module = .transmissionTCM
+        default: throw MCPError.invalid("The flash project module must be 'Engine ECM' or 'Transmission TCM' for a simulator reflash dry run.")
+        }
+        let target = try ReflashTargetIdentityBuilder.build(vehicle: project.vehicle, module: module)
+        return (project, payload, target)
+    }
+
+    private func reflashAuthorization(
+        id: JSONValue?
+    ) throws -> ReflashAuthorizationRecord {
+        guard let authorizationText = id?.string,
+              let authorizationID = UUID(uuidString: authorizationText),
+              let authorization = reflashAuthorizations[authorizationID] else {
+            throw MCPError.invalid("Pass the authorizationId returned by reflash_authorize.")
+        }
+        return authorization
+    }
+
+    private func simulatorReflashPlan(
+        target: ReflashTargetIdentity,
+        payload: ReflashPayload
+    ) async throws -> ReflashProgramPlan {
+        let adapter = SimulatedProgrammingAdapter(targetIdentity: target)
+        let steps = try await adapter.plannedSteps(for: .applyCalibration)
+        return ReflashProgrammingPlanBuilder.simulatorPlan(target: target, payload: payload, steps: steps)
     }
 
     private func reflashEvidence(
@@ -411,7 +507,7 @@ private final class DieselCairnMCPServer {
             }
             let expiresAt = try object["expiresAt"]?.string.map { try parseISO8601($0, field: "evidence.expiresAt") }
             let documentDigest = try object["documentDigest"]?.string.map { raw -> ArtifactDigest in
-                guard raw.count == 64, raw.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else {
+                guard raw.count == 64, raw.allSatisfy({ "0123456789abcdef".contains($0) }) else {
                     throw MCPError.invalid("evidence.documentDigest must be a lowercase SHA-256 digest.")
                 }
                 return ArtifactDigest(algorithm: .sha256, hexadecimalValue: raw)
@@ -430,6 +526,22 @@ private final class DieselCairnMCPServer {
         }
     }
 
+    private func optionalString(_ value: JSONValue?, field: String) throws -> String? {
+        guard let value else { return nil }
+        guard case .string(let text) = value else {
+            throw MCPError.invalid("\(field) must be a string when provided.")
+        }
+        return text
+    }
+
+    private func optionalBool(_ value: JSONValue?, field: String) throws -> Bool? {
+        guard let value else { return nil }
+        guard case .bool(let flag) = value else {
+            throw MCPError.invalid("\(field) must be a boolean when provided.")
+        }
+        return flag
+    }
+
     private func parseISO8601(_ text: String, field: String) throws -> Date {
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -441,7 +553,10 @@ private final class DieselCairnMCPServer {
     }
 
     private func reflashMode(from value: JSONValue?) throws -> ReflashExecutionMode {
-        guard let raw = value?.string else { return .simulator }
+        guard let value else { return .simulator }
+        guard case .string(let raw) = value else {
+            throw MCPError.invalid("mode must be a string when provided.")
+        }
         guard let mode = ReflashExecutionMode(rawValue: raw) else {
             throw MCPError.invalid("mode must be 'simulator' or 'live'.")
         }
@@ -449,7 +564,10 @@ private final class DieselCairnMCPServer {
     }
 
     private func reflashFault(from value: JSONValue?) throws -> SimulatedProgrammingFault {
-        guard let raw = value?.string else { return .none }
+        guard let value else { return .none }
+        guard case .string(let raw) = value else {
+            throw MCPError.invalid("simulatorFault must be a string when provided.")
+        }
         guard let fault = SimulatedProgrammingFault(rawValue: raw) else {
             throw MCPError.invalid("Unknown simulator fault '\(raw)'.")
         }
@@ -628,7 +746,7 @@ private final class DieselCairnMCPServer {
         tool("simulator_export_trace", "Return a JSON DieselCairn CAN Trace v1 fixture for the current virtual session."),
         tool("reflash_authorize", "Validate administrative authorization evidence for one exact module target and retain the record in this MCP process. This does not authenticate to an OEM protocol, perform a seed/key exchange, or authorize a live write.", [
             "target": ["type": "object", "description": "Exact module identity. Uses a VIN SHA-256 digest rather than plaintext VIN.", "required": ["vehicleVINDigest", "modelYear", "make", "model", "module", "moduleSerial", "calibrationID"], "properties": [
-                "vehicleVINDigest": ["type": "string"], "modelYear": ["type": "integer"], "make": ["type": "string"],
+                "vehicleVINDigest": ["type": "string"], "modelYear": ["type": "integer", "minimum": 1886, "maximum": 9999], "make": ["type": "string"],
                 "model": ["type": "string"], "module": ["type": "string", "enum": ReflashModuleKind.allCases.map(\.rawValue)],
                 "moduleSerial": ["type": "string"], "calibrationID": ["type": "string"], "transmissionSerial": ["type": "string"]
             ]],
@@ -639,14 +757,19 @@ private final class DieselCairnMCPServer {
                 "issuedAt": ["type": "string"], "expiresAt": ["type": "string"], "documentDigest": ["type": "string"]
             ]]]
         ], ["target", "evidence"]),
-        tool("reflash_write", "Run the vendor-neutral safe-write workflow against the in-memory simulator only. It captures a backup, verifies readback, journals every phase, and rolls back on unsafe failure. Live mode is blocked.", [
+        tool("reflash_plan", "Create the simulator-only operation plan for one exact authorized target and project payload. The returned plan digest must be explicitly approved before reflash_write.", [
+            "authorizationId": ["type": "string"], "projectJSON": ["type": "string"]
+        ], ["authorizationId", "projectJSON"]),
+        tool("reflash_write", "Run the vendor-neutral safe-write workflow against the in-memory simulator only. It requires an approved plan digest, captures a backup, supervises fixture conditions and faults, verifies readback, journals every phase, and rolls back on unsafe failure. Live mode is blocked.", [
             "authorizationId": ["type": "string"], "projectJSON": ["type": "string"],
+            "approvedPlanDigest": ["type": "string", "description": "Digest returned by reflash_plan for this exact target and payload."],
             "operatorIdentifier": ["type": "string"], "operatorConsent": ["type": "boolean"],
             "mode": ["type": "string", "enum": ReflashExecutionMode.allCases.map(\.rawValue)],
             "simulatorFault": ["type": "string", "enum": SimulatedProgrammingFault.allCases.map(\.rawValue)]
-        ], ["authorizationId", "projectJSON", "operatorIdentifier", "operatorConsent"]),
+        ], ["authorizationId", "projectJSON", "approvedPlanDigest", "operatorIdentifier", "operatorConsent"]),
+        tool("reflash_operation_log", "Retrieve an in-memory simulator reflash operation log by operationId and verify its content checksum.", ["operationId": ["type": "string"]], ["operationId"]),
         tool("flash_build_project", "Build a non-executable, project-only flash manifest from a supplied base64 file. No ECU/TCM programming occurs.", ["module": ["type": "string"], "filename": ["type": "string"], "payloadBase64": ["type": "string"], "notes": ["type": "string"]], ["payloadBase64"]),
-        tool("flash_validate_project", "Validate project format and payload SHA-256; this does not validate OEM calibration compatibility or write to a module.", ["projectJSON": ["type": "string"]], ["projectJSON"]),
+        tool("flash_validate_project", "Validate project format, payload size/count/digest, project-only status, and unassigned execution profile; this does not validate OEM calibration compatibility or write to a module.", ["projectJSON": ["type": "string"]], ["projectJSON"]),
         tool("flash_write_capability", "Report whether live module programming is implemented and its required evidence."),
     ]
 }
@@ -661,14 +784,39 @@ private enum MCPError: LocalizedError {
 
 @MainActor
 private final class MCPFrameParser {
+    static let maximumContentLength = 96 * 1024 * 1024
     private var data = Data()
+    private var bytesToDiscard = 0
+
     func append(_ incoming: Data) {
-        data.append(incoming)
+        if bytesToDiscard > 0 {
+            let discardCount = min(bytesToDiscard, incoming.count)
+            bytesToDiscard -= discardCount
+            if discardCount == incoming.count { return }
+            data.append(contentsOf: incoming.dropFirst(discardCount))
+        } else {
+            data.append(incoming)
+        }
+        if data.count > Self.maximumContentLength + 1_048_576,
+           data.range(of: Data("\r\n\r\n".utf8)) == nil {
+            data.removeAll(keepingCapacity: true)
+            return
+        }
+
         while let headerEnd = data.range(of: Data("\r\n\r\n".utf8)) {
             let header = String(decoding: data[..<headerEnd.lowerBound], as: UTF8.self)
             guard let line = header.components(separatedBy: "\r\n").first(where: { $0.lowercased().hasPrefix("content-length:") }),
                   let length = Int(line.components(separatedBy: ":").last?.trimmingCharacters(in: .whitespaces) ?? ""), length >= 0 else {
                 data.removeSubrange(..<headerEnd.upperBound); continue
+            }
+            guard length <= Self.maximumContentLength else {
+                data.removeSubrange(..<headerEnd.upperBound)
+                bytesToDiscard = length
+                if data.count >= bytesToDiscard {
+                    data.removeSubrange(..<bytesToDiscard)
+                    bytesToDiscard = 0
+                }
+                continue
             }
             let bodyStart = headerEnd.upperBound
             guard data.count >= bodyStart + length else { return }

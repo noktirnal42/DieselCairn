@@ -183,7 +183,7 @@ final class ReflashProgrammingTests: XCTestCase {
         XCTAssertEqual(outcome.operationLog.preflightChecks.count, ReflashPreflightCheckKind.allCases.count)
         XCTAssertEqual(outcome.operationLog.simulatorSnapshot?.supplyVoltage, 13.8)
         XCTAssertEqual(outcome.operationLog.protocolAuthenticationStatus, .notAttempted)
-        XCTAssertEqual(outcome.operationLog.rollbackAvailability, .ready)
+        XCTAssertEqual(outcome.operationLog.rollbackAvailability, .unavailable)
         XCTAssertTrue(outcome.operationLog.events.contains { $0.phase == .backup })
         XCTAssertTrue(outcome.operationLog.events.contains { $0.phase == .verify })
         let programWriteCount = await adapter.programWriteCount
@@ -264,8 +264,10 @@ final class ReflashProgrammingTests: XCTestCase {
             isSessionRunning: snapshot.isSessionRunning,
             virtualAdapterConnected: snapshot.virtualAdapterConnected,
             adapterHardwareHealthy: snapshot.adapterHardwareHealthy,
+            adapterHeartbeatAlive: snapshot.adapterHeartbeatAlive,
             adapterAndBusBitratesMatch: snapshot.adapterAndBusBitratesMatch,
             moduleNodeOnline: snapshot.moduleNodeOnline,
+            ignitionState: snapshot.ignitionState,
             supplyVoltage: 11.0,
             maximumPowerInterruptionMilliseconds: 0,
             fixtureIdentifier: snapshot.fixtureIdentifier
@@ -278,6 +280,7 @@ final class ReflashProgrammingTests: XCTestCase {
             payload: request.payload,
             operatorIdentifier: request.operatorIdentifier,
             operatorConsent: request.operatorConsent,
+            approvedPlanDigest: request.approvedPlanDigest,
             simulatorSnapshot: snapshot
         )
 
@@ -304,6 +307,7 @@ final class ReflashProgrammingTests: XCTestCase {
             payload: request.payload,
             operatorIdentifier: request.operatorIdentifier,
             operatorConsent: request.operatorConsent,
+            approvedPlanDigest: request.approvedPlanDigest,
             simulatorSnapshot: request.simulatorSnapshot
         )
 
@@ -333,8 +337,9 @@ final class ReflashProgrammingTests: XCTestCase {
             adapter: adapter
         )
 
-        XCTAssertEqual(outcome.state, .aborted)
-        XCTAssertEqual(outcome.phase, .backup)
+        XCTAssertEqual(outcome.state, .blocked)
+        XCTAssertEqual(outcome.phase, .validate)
+        XCTAssertTrue(outcome.preflight.blockers.contains { $0.contains("rollback capability") })
         let programWriteCount = await adapter.programWriteCount
         XCTAssertEqual(programWriteCount, 0)
     }
@@ -351,7 +356,7 @@ final class ReflashProgrammingTests: XCTestCase {
 
         XCTAssertEqual(outcome.state, .aborted)
         XCTAssertEqual(outcome.phase, .program)
-        XCTAssertEqual(outcome.operationLog.rollbackAvailability, .ready)
+        XCTAssertEqual(outcome.operationLog.rollbackAvailability, .restored)
         let programWriteCount = await adapter.programWriteCount
         let rollbackWriteCount = await adapter.rollbackWriteCount
         XCTAssertEqual(programWriteCount, 1)
@@ -371,7 +376,7 @@ final class ReflashProgrammingTests: XCTestCase {
 
         XCTAssertEqual(outcome.state, .aborted)
         XCTAssertEqual(outcome.phase, .verify)
-        XCTAssertEqual(outcome.operationLog.rollbackAvailability, .ready)
+        XCTAssertEqual(outcome.operationLog.rollbackAvailability, .restored)
         let rollbackWriteCount = await adapter.rollbackWriteCount
         XCTAssertEqual(rollbackWriteCount, 1)
     }
@@ -388,7 +393,7 @@ final class ReflashProgrammingTests: XCTestCase {
 
         XCTAssertEqual(outcome.state, .aborted)
         XCTAssertEqual(outcome.phase, .verify)
-        XCTAssertEqual(outcome.operationLog.rollbackAvailability, .offered)
+        XCTAssertEqual(outcome.operationLog.rollbackAvailability, .unavailable)
         let rollbackWriteCount = await adapter.rollbackWriteCount
         XCTAssertEqual(rollbackWriteCount, 0)
     }
@@ -405,7 +410,8 @@ final class ReflashProgrammingTests: XCTestCase {
 
         XCTAssertEqual(outcome.state, .aborted)
         XCTAssertEqual(outcome.operationLog.rollbackAvailability, .terminalRecoveryRequired)
-        XCTAssertTrue(outcome.message.contains("physical recovery procedure"))
+        XCTAssertTrue(outcome.message.contains("Terminal simulator recovery required"))
+        XCTAssertFalse(outcome.message.contains("physical recovery procedure"))
     }
 
     // MARK: - Fixtures
@@ -479,8 +485,10 @@ final class ReflashProgrammingTests: XCTestCase {
             isSessionRunning: true,
             virtualAdapterConnected: true,
             adapterHardwareHealthy: true,
+            adapterHeartbeatAlive: true,
             adapterAndBusBitratesMatch: true,
             moduleNodeOnline: true,
+            ignitionState: .run,
             supplyVoltage: 13.8,
             maximumPowerInterruptionMilliseconds: 0,
             fixtureIdentifier: "diagnostic-simulator.default"
@@ -488,12 +496,19 @@ final class ReflashProgrammingTests: XCTestCase {
     }
 
     private func makeRequest(target: ReflashTargetIdentity) -> ReflashWriteRequest {
-        ReflashWriteRequest(
+        let payload = ReflashPayload(fileName: "fixture.bin", bytes: Data("simulator payload".utf8))
+        let plan = ReflashProgrammingPlanBuilder.simulatorPlan(
+            target: target,
+            payload: payload,
+            steps: ReflashProgrammingPlanBuilder.simulatorSteps
+        )
+        return ReflashWriteRequest(
             mode: .simulator,
             target: target,
-            payload: ReflashPayload(fileName: "fixture.bin", bytes: Data("simulator payload".utf8)),
+            payload: payload,
             operatorIdentifier: "test-operator",
             operatorConsent: true,
+            approvedPlanDigest: plan.digest,
             simulatorSnapshot: makeSnapshot()
         )
     }

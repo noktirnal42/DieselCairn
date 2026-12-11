@@ -7,6 +7,7 @@ import DieselCairnModels
 
 private enum AppPage: String, CaseIterable, Identifiable {
     case overview = "Overview"
+    case live = "Live telemetry"
     case diagnostics = "Diagnostics"
     case vehicle = "Vehicle profile"
     case library = "Document library"
@@ -19,6 +20,7 @@ private enum AppPage: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .overview: "gauge.with.needle"
+        case .live: "waveform.path.ecg"
         case .diagnostics: "waveform.path.ecg.rectangle"
         case .vehicle: "bus"
         case .library: "books.vertical"
@@ -145,6 +147,7 @@ public struct DieselCairnRootView: View {
         Group {
             switch page {
             case .overview: OverviewView(sim: connection.simulator, profile: profile)
+            case .live: LiveTelemetryView(sim: connection.simulator)
             case .diagnostics: DiagnosticsView(sim: connection.simulator)
             case .vehicle: VehicleProfileView(profile: $profile)
             case .library: DocumentLibraryView(profile: profile)
@@ -320,6 +323,352 @@ private struct OverviewView: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Overview")
+    }
+}
+
+private enum LiveDisplayMode: String, CaseIterable, Identifiable {
+    case telemetry = "Telemetry"
+    case dashboard = "Dashboard"
+    var id: String { rawValue }
+}
+
+private struct LiveTelemetryView: View {
+    @ObservedObject var sim: DiagnosticSimulator
+    @State private var displayMode: LiveDisplayMode = .telemetry
+
+    private let gridColumns = [GridItem(.adaptive(minimum: 190), spacing: 12)]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        SectionEyebrow(text: "LIVE ENGINE / POWERTRAIN")
+                        Text("Engine telemetry")
+                            .font(.title2.weight(.semibold))
+                        Text("Animated interpretation of decoded signals · source-labeled")
+                            .font(.caption)
+                            .foregroundStyle(DieselCairnBrand.muted)
+                    }
+                    Spacer(minLength: 8)
+                    StatusPill(
+                        text: sim.virtualAdapterConnected ? sim.readings.values.first?.source.rawValue ?? "CONNECTED" : "NO LINK",
+                        color: sim.virtualAdapterConnected ? DieselCairnBrand.success : DieselCairnBrand.muted
+                    )
+                }
+
+                Picker("Live display", selection: $displayMode) {
+                    ForEach(LiveDisplayMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("live-display-mode")
+
+                if displayMode == .telemetry {
+                    telemetryView
+                } else {
+                    dashboardView
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 1100)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle("Live telemetry")
+    }
+
+    private var telemetryView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            EngineTelemetryDiagram(sim: sim)
+
+            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 12) {
+                ForEach(RE300Parameter.allCases) { parameter in
+                    TelemetryMetricCard(parameter: parameter, reading: sim.readings[parameter])
+                }
+            }
+
+            SurfaceCard {
+                HStack {
+                    SectionEyebrow(text: "STREAM PROVENANCE")
+                    Spacer()
+                    Text("\(sim.framesReceived) DECODED")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(DieselCairnBrand.muted)
+                }
+                Text(sim.virtualAdapterConnected ? "The animation is driven by the current simulator/replay readings. Replace the source with a physical adapter only after the link is verified." : "Connect the isolated virtual adapter to populate the animated view. No vehicle data is implied while the link is disconnected.")
+                    .font(.caption)
+                    .foregroundStyle(DieselCairnBrand.muted)
+            }
+        }
+    }
+
+    private var dashboardView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    DashboardGauge(value: value(.engineSpeed), maximum: 3000, label: "ENGINE SPEED", unit: "rpm", accent: DieselCairnBrand.accent)
+                        .frame(maxWidth: 430)
+                    dashboardSideRail
+                }
+                VStack(spacing: 12) {
+                    DashboardGauge(value: value(.engineSpeed), maximum: 3000, label: "ENGINE SPEED", unit: "rpm", accent: DieselCairnBrand.accent)
+                    dashboardSideRail
+                }
+            }
+            SurfaceCard {
+                SectionEyebrow(text: "POWERTRAIN STATE")
+                HStack(spacing: 14) {
+                    DashboardValue(title: "GEAR", value: sim.selectedGear.map(String.init) ?? "—", unit: sim.selectedRange ?? "range unavailable")
+                    DashboardValue(title: "LOAD", value: formatted(.engineLoad), unit: "%")
+                    DashboardValue(title: "COOLANT", value: formatted(.coolantTemperature), unit: "°C")
+                }
+            }
+        }
+    }
+
+    private var dashboardSideRail: some View {
+        VStack(spacing: 12) {
+            DashboardValueCard(parameter: .engineLoad, reading: sim.readings[.engineLoad], accent: DieselCairnBrand.warning)
+            DashboardValueCard(parameter: .coolantTemperature, reading: sim.readings[.coolantTemperature], accent: DieselCairnBrand.success)
+            DashboardValueCard(parameter: .intakeManifoldPressure, reading: sim.readings[.intakeManifoldPressure], accent: DieselCairnBrand.accent)
+        }
+        .frame(maxWidth: 300)
+    }
+
+    private func value(_ parameter: RE300Parameter) -> Double {
+        sim.readings[parameter]?.value ?? 0
+    }
+
+    private func formatted(_ parameter: RE300Parameter) -> String {
+        sim.readings[parameter]?.value.formatted(.number.precision(.fractionLength(0...1))) ?? "—"
+    }
+}
+
+private struct TelemetryMetricCard: View {
+    let parameter: RE300Parameter
+    let reading: ParameterReading?
+
+    private var normalizedValue: Double {
+        let value = reading?.value ?? 0
+        switch parameter {
+        case .engineSpeed: return min(max(value / 3000, 0), 1)
+        case .engineLoad: return min(max(value / 100, 0), 1)
+        case .coolantTemperature: return min(max((value + 40) / 160, 0), 1)
+        case .engineOilTemperature: return min(max((value + 40) / 180, 0), 1)
+        case .fuelRate: return min(max(value / 120, 0), 1)
+        case .intakeManifoldPressure: return min(max(value / 250, 0), 1)
+        case .intakeAirTemperature: return min(max((value + 40) / 160, 0), 1)
+        }
+    }
+
+    var body: some View {
+        SurfaceCard {
+            HStack(alignment: .firstTextBaseline) {
+                SectionEyebrow(text: parameter.rawValue)
+                Spacer()
+                Text(parameter.pgn.title).font(.caption2.monospaced()).foregroundStyle(DieselCairnBrand.muted)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(reading?.value.formatted(.number.precision(.fractionLength(0...1))) ?? "—")
+                    .font(.system(size: 27, weight: .medium, design: .monospaced))
+                    .monospacedDigit()
+                Text(parameter.unit).font(.caption).foregroundStyle(DieselCairnBrand.muted)
+                Spacer()
+                Text(reading?.source.rawValue ?? "NO DATA")
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(reading == nil ? DieselCairnBrand.muted : DieselCairnBrand.success)
+            }
+            ParameterBar(progress: normalizedValue, tint: parameter == .coolantTemperature ? DieselCairnBrand.warning : DieselCairnBrand.accent)
+            Text(parameterDescription)
+                .font(.caption2)
+                .foregroundStyle(DieselCairnBrand.muted)
+                .lineLimit(2)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(parameter.rawValue), \(reading?.value.formatted(.number.precision(.fractionLength(0...1))) ?? "no data") \(parameter.unit)")
+    }
+
+    private var parameterDescription: String {
+        switch parameter {
+        case .engineSpeed: "Crankshaft speed from EEC1 · SPN 190"
+        case .engineLoad: "Load at current speed from EEC2 · SPN 92"
+        case .coolantTemperature: "Coolant thermal state from ET1 · SPN 110"
+        case .engineOilTemperature: "Lubricant thermal state from ET1 · SPN 175"
+        case .fuelRate: "Fuel delivery rate from LFE1 · SPN 183"
+        case .intakeManifoldPressure: "Charge-air pressure from IM1"
+        case .intakeAirTemperature: "Intake/ambient thermal state"
+        }
+    }
+}
+
+private struct DashboardValueCard: View {
+    let parameter: RE300Parameter
+    let reading: ParameterReading?
+    let accent: Color
+
+    var body: some View {
+        SurfaceCard {
+            HStack(alignment: .center, spacing: 10) {
+                Circle().fill(accent.opacity(0.18)).frame(width: 30, height: 30).overlay(Image(systemName: "waveform.path.ecg").font(.caption).foregroundStyle(accent))
+                VStack(alignment: .leading, spacing: 3) {
+                    SectionEyebrow(text: parameter.rawValue)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(reading?.value.formatted(.number.precision(.fractionLength(0...1))) ?? "—").font(.title3.monospacedDigit())
+                        Text(parameter.unit).font(.caption).foregroundStyle(DieselCairnBrand.muted)
+                    }
+                }
+                Spacer()
+            }
+        }
+    }
+}
+
+private struct DashboardValue: View {
+    let title: String
+    let value: String
+    let unit: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionEyebrow(text: title)
+            Text(value).font(.title3.monospacedDigit())
+            Text(unit).font(.caption2).foregroundStyle(DieselCairnBrand.muted).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ParameterBar: View {
+    let progress: Double
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(DieselCairnBrand.ink)
+                Capsule().fill(tint).frame(width: proxy.size.width * progress)
+            }
+        }
+        .frame(height: 5)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct DashboardGauge: View {
+    let value: Double
+    let maximum: Double
+    let label: String
+    let unit: String
+    let accent: Color
+
+    private var progress: Double { min(max(value / maximum, 0), 1) }
+
+    var body: some View {
+        SurfaceCard {
+            SectionEyebrow(text: label)
+            ZStack {
+                Circle()
+                    .trim(from: 0.13, to: 0.87)
+                    .stroke(DieselCairnBrand.ink, style: StrokeStyle(lineWidth: 18, lineCap: .round))
+                    .rotationEffect(.degrees(90))
+                Circle()
+                    .trim(from: 0.13, to: 0.13 + (0.74 * progress))
+                    .stroke(accent, style: StrokeStyle(lineWidth: 18, lineCap: .round))
+                    .rotationEffect(.degrees(90))
+                VStack(spacing: 3) {
+                    Text(value.formatted(.number.precision(.fractionLength(0))))
+                        .font(.system(size: 48, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
+                    Text(unit).font(.caption).foregroundStyle(DieselCairnBrand.muted)
+                }
+            }
+            .frame(minHeight: 250)
+            Text("0       750       1500       2250       3000")
+                .font(.caption2.monospaced())
+                .foregroundStyle(DieselCairnBrand.muted)
+                .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+private struct EngineTelemetryDiagram: View {
+    @ObservedObject var sim: DiagnosticSimulator
+
+    var body: some View {
+        SurfaceCard {
+            HStack {
+                SectionEyebrow(text: "ENGINE CUTAWAY · ANIMATED")
+                Spacer()
+                Text(sim.scenario.rawValue.uppercased()).font(.system(size: 9, weight: .semibold, design: .monospaced)).foregroundStyle(DieselCairnBrand.accent)
+            }
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let rpm = sim.readings[.engineSpeed]?.value ?? 0
+                let phase = context.date.timeIntervalSinceReferenceDate * max(0.35, min(rpm / 550.0, 4.0))
+                GeometryReader { proxy in
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12).fill(DieselCairnBrand.ink)
+                        EngineBlockGraphic(phase: phase, coolant: sim.readings[.coolantTemperature]?.value ?? 0, pressure: sim.readings[.intakeManifoldPressure]?.value ?? 0)
+                            .padding(12)
+                        HStack(alignment: .bottom) {
+                            DiagramLegend(label: "AIR", value: sim.readings[.intakeManifoldPressure]?.value.formatted(.number.precision(.fractionLength(0))) ?? "—", unit: "kPa", color: DieselCairnBrand.accent)
+                            Spacer()
+                            DiagramLegend(label: "THERMAL", value: sim.readings[.coolantTemperature]?.value.formatted(.number.precision(.fractionLength(0))) ?? "—", unit: "°C", color: DieselCairnBrand.warning)
+                        }
+                        .padding(14)
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                }
+                .frame(height: 230)
+            }
+        }
+    }
+}
+
+private struct EngineBlockGraphic: View {
+    let phase: Double
+    let coolant: Double
+    let pressure: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            let pistonTravel = CGFloat((sin(phase) + 1) * 0.5)
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).stroke(DieselCairnBrand.muted.opacity(0.35), lineWidth: 1).frame(width: width * 0.84, height: height * 0.45).offset(y: height * 0.05)
+                HStack(spacing: width * 0.035) {
+                    ForEach(0..<4, id: \.self) { index in
+                        VStack(spacing: 0) {
+                            Capsule().fill(DieselCairnBrand.accent.opacity(0.25)).frame(width: width * 0.12, height: height * 0.38)
+                            RoundedRectangle(cornerRadius: 3).fill(DieselCairnBrand.accent).frame(width: width * 0.105, height: height * 0.055).offset(y: -height * 0.22 + (height * 0.18 * pistonTravel))
+                            Rectangle().fill(DieselCairnBrand.muted.opacity(0.6)).frame(width: 2, height: height * 0.18).offset(y: -height * 0.22 + (height * 0.18 * pistonTravel))
+                        }
+                        .rotationEffect(.degrees(Double(index) * 2 - 3))
+                    }
+                }
+                .offset(y: height * 0.07)
+                Capsule().fill(DieselCairnBrand.accent.opacity(0.65)).frame(width: width * 0.7, height: 4).offset(y: -height * 0.31)
+                Capsule().fill(DieselCairnBrand.success.opacity(0.65)).frame(width: width * 0.7, height: 5).offset(y: height * 0.34)
+                Image(systemName: "wind").foregroundStyle(DieselCairnBrand.accent).offset(x: -width * 0.42, y: -height * 0.17)
+                Image(systemName: "drop.fill").foregroundStyle(DieselCairnBrand.success).offset(x: width * 0.42, y: height * 0.15)
+                Text("ECM → EEC1 / EEC2 / ET1 / IM1").font(.caption2.monospaced()).foregroundStyle(DieselCairnBrand.muted).offset(y: height * 0.44)
+            }
+        }
+    }
+}
+
+private struct DiagramLegend: View {
+    let label: String
+    let value: String
+    let unit: String
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption2.monospaced()).foregroundStyle(color)
+            Text("\(value) \(unit)").font(.caption.monospacedDigit())
+        }
     }
 }
 
@@ -940,12 +1289,13 @@ private struct FlashStudioView: View {
     @State private var showingExporter = false
     @State private var packageDocument = FlashPackageDocument()
     @State private var packageError: String?
+    @State private var runTask: Task<Void, Never>?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 SectionEyebrow(text: "Offline project builder · RE300")
-                Text("Build an auditable project for an authorized ECM or TCM calibration. The project records the original payload and its SHA-256 fingerprint.")
+                Text("Build an auditable project for an unverified ECM or TCM calibration file. The project records the original payload and its SHA-256 fingerprint.")
                     .foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
                 SurfaceCard {
                     SectionEyebrow(text: "Target record")
@@ -960,7 +1310,7 @@ private struct FlashStudioView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(fileName.isEmpty ? "No image selected" : fileName).font(.headline).lineLimit(1)
-                            Text(payload.map { ByteCountFormatter.string(fromByteCount: Int64($0.count), countStyle: .file) } ?? "OEM package or raw image · format support depends on documented profile")
+                            Text(payload.map { ByteCountFormatter.string(fromByteCount: Int64($0.count), countStyle: .file) } ?? "Opaque project/simulator bytes · no OEM format parser is implemented")
                                 .font(.caption).foregroundStyle(.white.opacity(0.58))
                         }
                         Spacer()
@@ -994,7 +1344,7 @@ private struct FlashStudioView: View {
                         .font(.headline)
                         .foregroundStyle(DieselCairnBrand.accent)
                         .padding(.top, 6)
-                    Text("This workflow records administrative evidence for one exact module target and exercises backup, dry-run programming, readback verification, rollback, and audit logging entirely in memory. It does not perform a seed/key exchange or authenticate to Navistar/Allison software.")
+                    Text("This workflow records a synthetic administrative-authorization fixture for one exact module target and exercises backup, dry-run programming, readback verification, rollback, and audit logging entirely in memory. The TCM bench node is a generic fixture, not an Allison emulator. This workflow does not perform a seed/key exchange or authenticate to Navistar/Allison software.")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.66))
                         .fixedSize(horizontal: false, vertical: true)
@@ -1006,6 +1356,11 @@ private struct FlashStudioView: View {
                             .foregroundStyle(.white.opacity(0.58))
                             .textSelection(.enabled)
                             .padding(.top, 7)
+                        Text("Target identifier  ·  \(target.identifier)")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.52))
+                            .textSelection(.enabled)
+                            .padding(.top, 3)
                     } else {
                         Label(targetIdentityError ?? "Exact target identity is unresolved.", systemImage: "exclamationmark.triangle")
                             .font(.caption)
@@ -1022,11 +1377,36 @@ private struct FlashStudioView: View {
                     .disabled(target == nil || session.authorizationState == .approved)
                     .padding(.top, 8)
 
+                    if let plan = session.programPlan {
+                        Text("Plan digest  ·  \(plan.digest)")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.52))
+                            .textSelection(.enabled)
+                            .padding(.top, 8)
+                        ForEach(plan.steps, id: \.identifier) { step in
+                            Text("• \(step.summary)")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.64))
+                        }
+                        ForEach(plan.risks, id: \.self) { risk in
+                            Text("Risk · \(risk)")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.58))
+                        }
+                    } else if !session.planBlockers.isEmpty {
+                        ForEach(session.planBlockers, id: \.self) { blocker in
+                            Text("• \(blocker)")
+                                .font(.caption)
+                                .foregroundStyle(DieselCairnBrand.accent)
+                        }
+                    }
+
                     TextField("Operator identifier", text: $operatorIdentifier)
                         .textFieldStyle(.roundedBorder)
                         .padding(.top, 8)
-                    Toggle("I understand this is a simulator-only dry run", isOn: $simulatorConsent)
+                    Toggle("I approve the displayed simulator plan, target, payload digest, risks, and simulator-only dry run", isOn: $simulatorConsent)
                         .tint(DieselCairnBrand.accent)
+                        .disabled(session.programPlan == nil)
                         .padding(.top, 6)
                     Button {
                         runSimulatorDryRun()
@@ -1039,6 +1419,7 @@ private struct FlashStudioView: View {
                         target == nil
                             || payload?.isEmpty != false
                             || session.authorizationState != .approved
+                            || session.programPlan == nil
                             || operatorIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || !simulatorConsent
                             || session.dryRunState == .running
@@ -1056,12 +1437,17 @@ private struct FlashStudioView: View {
                     if let report = session.preflightReport {
                         VStack(alignment: .leading, spacing: 5) {
                             ForEach(report.safetyGates, id: \.kind.rawValue) { gate in
+                                let isPending = !gate.passed && gate.gate.status == .pending && gate.blockers.isEmpty
                                 Label(
-                                    gate.passed ? "Gate passed: \(gate.kind.rawValue)" : "Gate blocked: \(gate.kind.rawValue)",
-                                    systemImage: gate.passed ? "checkmark.circle.fill" : "xmark.octagon.fill"
+                                    gate.passed
+                                        ? "Gate passed: \(gate.kind.rawValue)"
+                                        : (isPending ? "Gate pending: \(gate.kind.rawValue)" : "Gate blocked: \(gate.kind.rawValue)"),
+                                    systemImage: gate.passed
+                                        ? "checkmark.circle.fill"
+                                        : (isPending ? "clock.fill" : "xmark.octagon.fill")
                                 )
                                 .font(.caption)
-                                .foregroundStyle(gate.passed ? DieselCairnBrand.success : DieselCairnBrand.accent)
+                                .foregroundStyle(gate.passed ? DieselCairnBrand.success : (isPending ? DieselCairnBrand.muted : DieselCairnBrand.accent))
                             }
                             ForEach(report.blockers, id: \.self) { blocker in
                                 Text("• \(blocker)")
@@ -1086,13 +1472,38 @@ private struct FlashStudioView: View {
                 }
                 SurfaceCard {
                     Label("Project is not yet an executable flash program", systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(DieselCairnBrand.accent)
-                    Text("Live writes remain gated on confirmed ECM/TCM identity, a matching authorized calibration, documented module programming protocol, supported adapter firmware, recovery procedure, and validated bench/vehicle tests. A VIN alone cannot establish calibration compatibility.")
+                    Text("No live ECM/TCM write path is implemented. Confirmed module identity, a matching authorized calibration, a documented module programming protocol, supported adapter firmware, a recovery procedure, and validated bench/vehicle tests remain unresolved. A VIN alone cannot establish calibration compatibility.")
                         .font(.subheadline).foregroundStyle(.white.opacity(0.66)).padding(.top, 6)
                 }
             }.padding(26).frame(maxWidth: 900).frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Flash Studio")
-        .onChange(of: target?.identifier) { _ in session.clearAuthorization() }
+        .onChange(of: target?.identifier) { _ in
+            runTask?.cancel()
+            simulatorConsent = false
+            session.clearAuthorization()
+        }
+        .onChange(of: payload) { _ in
+            runTask?.cancel()
+            simulatorConsent = false
+            session.invalidateSimulatorResults()
+        }
+        .onChange(of: operatorIdentifier) { _ in
+            runTask?.cancel()
+            simulatorConsent = false
+            session.invalidateSimulatorAudit()
+        }
+        .task(id: planRequestID) {
+            guard let payload, let target else { return }
+            let artifact = ReflashPayload(
+                fileName: fileName.isEmpty ? "payload.bin" : fileName,
+                bytes: payload
+            )
+            await session.prepareSimulatorPlan(payload: artifact, target: target)
+        }
+        .onDisappear {
+            runTask?.cancel()
+        }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
             do {
                 guard let url = try result.get().first else { return }
@@ -1109,6 +1520,12 @@ private struct FlashStudioView: View {
         .fileExporter(isPresented: $showingExporter, document: packageDocument, contentType: .json, defaultFilename: "DieselCairn-FlashProject") { result in
             if case .failure(let error) = result { packageError = error.localizedDescription }
         }
+    }
+
+    private var planRequestID: String? {
+        guard let payload, let target else { return nil }
+        let digest = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+        return "\(target.identifier):\(digest)"
     }
 
     private var selectedModuleKind: ReflashModuleKind {
@@ -1129,16 +1546,19 @@ private struct FlashStudioView: View {
     }
 
     private func runSimulatorDryRun() {
-        guard let payload, let target else { return }
+        guard let payload, let target, let plan = session.programPlan else { return }
         let artifact = ReflashPayload(
             fileName: fileName.isEmpty ? "payload.bin" : fileName,
             bytes: payload
         )
-        Task {
+        runTask?.cancel()
+        runTask = Task {
             await session.runSimulatorDryRun(
                 payload: artifact,
                 target: target,
                 operatorIdentifier: operatorIdentifier.trimmingCharacters(in: .whitespacesAndNewlines),
+                operatorConsent: simulatorConsent,
+                approvedPlanDigest: plan.digest,
                 simulator: simulator
             )
         }
