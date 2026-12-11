@@ -55,7 +55,10 @@ public final class SLCANDriver: AdapterDriver {
             if line.isEmpty || line == "\u{07}" { continue } // bare CR (ack) or BEL (error) carry no frame
             output.append(Self.parse(line: line))
         }
-        if buffer.count > 64 { buffer.removeAll(keepingCapacity: true) }
+        if buffer.count > 64 {
+            buffer.removeAll(keepingCapacity: true)
+            output.append(.failure(.malformedLine("input overflow without line terminator")))
+        }
         return output
     }
 

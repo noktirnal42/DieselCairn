@@ -16,7 +16,7 @@ final class SLCANDriverTests: XCTestCase {
     func testParsesExtendedFrameSplitAcrossReads() throws {
         let driver = SLCANDriver()
         XCTAssertTrue(driver.ingest(Array("T0CF00400".utf8)).isEmpty)
-        let result = driver.ingest(Array("8112233445566778\r".utf8))
+        let result = driver.ingest(Array("81122334455667788\r".utf8))
         XCTAssertEqual(result.count, 1)
         let frame = try result[0].get()
         XCTAssertEqual(frame.identifier, 0x0CF00400)
@@ -29,6 +29,12 @@ final class SLCANDriverTests: XCTestCase {
         let results = driver.ingest(Array("t1232AA\rr1230\r\r".utf8))
         XCTAssertEqual(results.count, 2)
         guard case .failure = results[0], case .failure = results[1] else { return XCTFail("expected failures") }
+    }
+
+    func testOverflowWithoutTerminatorIsReported() {
+        let results = SLCANDriver().ingest(Array(repeating: UInt8(ascii: "T"), count: 80))
+        XCTAssertEqual(results.count, 1)
+        guard case .failure = results[0] else { return XCTFail("expected failure") }
     }
 
     func testTransmitRequiresExplicitArm() throws {
