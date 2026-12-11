@@ -52,6 +52,47 @@ Rules:
 - Without that flag, J1708 is receive-only at best, and transmit is refused.
 - Anything that needs both links (the documented MaxxForce flow uses J1708 and J1939) stays on the DIY dual-link adapter or a validated dual-link commercial device. A CAN-only off-the-shelf adapter is never offered for that workflow.
 
+## Adapter catalogue
+
+Code: `AdapterCatalogue` (`Sources/DieselCairnCore/AdapterCatalogue.swift`). Every entry starts at `listed` (public product information only). The owner has no adapter or scan tool yet, so nothing is bench-verified. Examples are product names for reference, not compatibility claims, and prices were not checked except as noted.
+
+### First target: DSD TECH SH-C31A (Newegg item 9SIC3DZKU68279)
+
+From the listing: USB to CAN adapter with CAN FD support, based on the open-source CANable 2.0, about $35. It ships with candlelight (gs_usb) firmware, and the seller says slcan firmware is needed for CAN FD. USB only: no Bluetooth or Wi-Fi. The listing says nothing about OBD-II, J1939 or J1708.
+
+What that means for DieselCairn:
+
+- It is a CAN-only adapter. It covers J1939 and OBD-II CAN, and cannot do J1708/J1587, so it cannot do the full MaxxForce flow that needs both links.
+- With **slcan firmware** it works with the `SLCANDriver` already merged. This is the fastest path. Over a serial port it works on macOS. It is not usable directly from iOS.
+- With **candlelight (gs_usb) firmware**, as shipped, it needs a gs_usb driver over a USB host library. That driver is not written yet. It would give hardware timestamps and bit-timing control.
+- The listing says it adds protection circuitry. That does not make it vehicle-safe: isolation, transient immunity and the connector are unverified. Bench use first, per the electrical rules above.
+- Plan: first-boot check reads the USB ID. `1D50:606F` is the usual candlelight ID, so the app can say "this device is in gs_usb mode, switch to slcan firmware or wait for the gs_usb driver" rather than failing silently. Reflashing is the user's step, using the seller's instructions.
+
+### Catalogue
+
+| Profile | Dialect | Link | Networks | Driver today | Notes |
+|---|---|---|---|---|---|
+| USB-CAN, SLCAN firmware (CANable class, SH-C31A in slcan mode, Lawicel-style) | slcan | USB serial | J1939 CAN, OBD-II CAN | Yes (fixture-tested) | Classic CAN only, no hardware timestamps. |
+| USB-CAN, gs_usb/candlelight firmware | gsUSB | USB host library | J1939 CAN, OBD-II CAN | No | Needs USB library on macOS. CAN FD not used for this vehicle. |
+| ELM327-style and STN-based OBD adapters | elmAT | USB, BLE, Wi-Fi | OBD-II CAN | No | Request/response. Limited J1939. Clones vary. Best route for iOS with cheap hardware. |
+| Vendor-library USB-CAN (PCAN-style) | passThrough | Vendor library | CAN | No | Licence review before code. |
+| Heavy-duty RP1210 interface (USB-Link, Noregon, Dearborn) | rp1210 | Windows bridge | J1939, J1708 | No | Windows-only drivers. Capture only through the VM bridge. These are the only commercial devices in the list that can carry J1708. |
+| TCP CAN gateway on a separate host | networkGateway | Wi-Fi | CAN | No | DIY. Gives iOS access to any SocketCAN hardware. |
+| DieselCairn DIY adapter | dieselCairnV1 | USB serial, BLE | J1939, J1708 (planned) | No (codec only) | Leonardo + MCP2515 firmware exists. |
+
+### DIY options
+
+- **Arduino Leonardo + MCP2515**: firmware already in `Firmware/`.
+- **STM32 + MCP2515**: planned in the hardware guide.
+- **ESP32**: has a built-in CAN controller and needs only a transceiver. Native BLE and Wi-Fi make it the natural iOS gateway.
+- **RP2040 or Teensy**: low-cost boards with a CAN transceiver, either running the DieselCairn framing or an SLCAN firmware.
+- **FT232H + MCP2515**: bench instrument, not a standalone adapter, as already noted.
+- **Raspberry Pi-class board + CAN HAT** as a TCP gateway.
+- **Flashing a CANable-class board with SLCAN firmware** is the cheapest DIY step if the owner buys the SH-C31A.
+- **J1708**: needs a dedicated PHY and device-side timing on a microcontroller, per `HardwareDesign.md`. No off-the-shelf CAN adapter substitutes for it.
+
+Every DIY board keeps the same rules: listen-only by default, physical transmit interlock where the design has one, and no vehicle connection until the connector and electrical review is done.
+
 ## Safety model (applies to every driver)
 
 - Open sequence ends in listen-only. SLCAN uses `L`.
@@ -67,7 +108,7 @@ Unchanged hardware plan. Software change: wrap `AdapterFrameCodec` in a `DieselC
 
 ## Plan
 
-1. This PR: types, SLCAN driver, tests, this doc.
+1. Done: types, SLCAN driver, tests, this doc, adapter catalogue.
 2. `ConnectionManager` takes an `AdapterDriver` + `AdapterTransport` pair instead of the `AdapterPath` stub, keeps the simulator as a separate explicit state.
 3. macOS USB serial transport (IOKit/`/dev/cu.*`), with device allow-list by VID/PID and a user confirmation step.
 4. `DieselCairnV1Driver`.

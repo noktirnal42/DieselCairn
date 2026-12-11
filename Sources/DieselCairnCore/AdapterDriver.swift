@@ -27,6 +27,12 @@ public enum AdapterDialect: String, Codable, CaseIterable, Sendable {
     case elmAT
     /// Pass-through API (SAE J2534 style) supplied by an adapter vendor library.
     case passThrough
+    /// Vendor-class USB protocol used by open "candlelight"-style CAN adapters (gs_usb). Needs a USB host library, not a serial port.
+    case gsUSB
+    /// Heavy-duty vehicle API (RP1210) supplied by an adapter vendor's Windows driver. Reached through a host bridge, not directly.
+    case rp1210
+    /// Frames relayed over TCP from a separate gateway host (for example a small Linux board running a SocketCAN bridge).
+    case networkGateway
 }
 
 /// What an adapter says it can do. Features default to off; nothing is assumed.
