@@ -47,10 +47,11 @@ public struct J1939BAMReassembler: Sendable {
 
     public mutating func consume(_ frame: J1939Frame) -> Event {
         guard frame.identifier <= 0x1FFF_FFFF else { return .rejected("Invalid 29-bit identifier.") }
-        guard frame.payload.count == 8 else { return .rejected("Transport control and data frames must contain 8 bytes.") }
+        // Only transport PGNs are length-checked: ordinary short frames on other PGNs are not errors.
         switch frame.pgn {
-        case 0x00EC00: return consumeControl(frame)
-        case 0x00EB00: return consumeData(frame)
+        case 0x00EC00, 0x00EB00:
+            guard frame.payload.count == 8 else { return .rejected("Transport control and data frames must contain 8 bytes.") }
+            return frame.pgn == 0x00EC00 ? consumeControl(frame) : consumeData(frame)
         default: return .ignored
         }
     }

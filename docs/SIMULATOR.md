@@ -24,6 +24,21 @@ The existing **CAN / J1708 bench** has scenario, start/stop, manual J1939 PGN fr
 
 Run a virtual session before using **Export trace**, then open that JSON with **Replay fixture…**. New traces store frames in timestamp order and retain subsecond timestamps. Replay accepts version 1 traces with either ISO 8601 or numeric timestamps. It processes frame batches to exercise decoding and reassembly.
 
+### Simulator-only reflash rehearsal
+
+Flash Studio also exposes a bounded **SIMULATOR — no vehicle write** workflow. It is a safe-write rehearsal for the vendor-neutral orchestrator in Spec 04, not an OEM flasher and not evidence of Navistar or Allison protocol support.
+
+The rehearsal requires:
+
+- one exact target identity: VIN SHA-256 digest, vehicle/model, module family, module serial, calibration ID, and the transmission serial for a TCM;
+- a synthetic administrative authorization fixture scoped to that target;
+- an isolated virtual bench session with healthy adapter stages, matching bitrates, and the selected ECM/TCM node online;
+- a non-empty opaque payload whose SHA-256 is computed before the rehearsal.
+
+The workflow then captures an immutable in-memory backup, prepares the opaque target image, records operator consent, performs the simulated replacement, verifies identity and readback digest, observes the simulated post-write state, and writes a digest-bound operation journal. Program, readback, and rollback failures exercise the automatic rollback and terminal recovery paths. The numeric supply-voltage and interruption values are simulator fixture inputs; they are not vehicle requirements.
+
+The live execution mode is blocked, the simulator adapter has no CAN/J1708 transmit path, and protocol authentication remains `notAttempted`. The TCM node used by the bench is a generic fixture, not an Allison emulator. Administrative evidence never implies a seed/key exchange, OEM entitlement, access-level acceptance, or a live vendor session. See `docs/REFLASH_AUTHORIZATION.md` for the observed Navistar/Allison evidence and the remaining live blockers.
+
 The GUI currently exposes a software J1587 transmitter fixture. Expand it with a protocol selector and full controls for:
 
 - **J1939/CAN (partial):** bitrate, extended test frame, PGN/source/priority, 0-8 byte payload, ECU/TCM fixtures, DM1 fixture, bus load/termination/drop, adapter state and capture/replay. BAM receive/reassembly is implemented and tested. Still needed: standard-ID support, address claim, BAM pacing/expiry, transmit segmentation, RTS/CTS, DM2, request response/timeout, arbitration/error frames and broader negative fixtures.
@@ -47,6 +62,7 @@ The Leonardo sketch currently bridges classic CAN only. J1708 firmware, complete
 | Dual-link integration | Simultaneous captures have distinct channels, monotonic timestamps, correct source labels and independent disconnect/error states |
 | Device simulator | GUI sets scenarios and reads simulator node state over separate control path; verified expected bytes appear on a physical bench bus |
 | Workflow integration | Simulated J1708 Save Request event precedes simulated J1939 Program event; incorrect target, interruption, unsupported calibration and rejected authorization fail closed |
+| Reflash rehearsal | Exact-target administrative fixture, isolated-bench gates, backup, opaque simulated write, readback verification, rollback/recovery, journal digest, and live-mode refusal are exercised without a vehicle frame |
 | Mac/iPhone QA | Each platform connects to the physical bench adapter/simulator path and exercises scan, live-data fixtures, fault reports, captures, VIN/profile, flash-project preparation and navigation; screenshot/notes are recorded per device |
 
 ## Test boundaries

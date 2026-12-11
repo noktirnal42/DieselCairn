@@ -9,6 +9,8 @@ private enum AppPage: String, CaseIterable, Identifiable {
     case overview = "Overview"
     case diagnostics = "Diagnostics"
     case vehicle = "Vehicle profile"
+    case library = "Document library"
+    case letters = "Request letters"
     case flash = "Flash Studio"
     case bench = "CAN / J1708 bench"
     case hardware = "Virtual hardware"
@@ -19,6 +21,8 @@ private enum AppPage: String, CaseIterable, Identifiable {
         case .overview: "gauge.with.needle"
         case .diagnostics: "waveform.path.ecg.rectangle"
         case .vehicle: "bus"
+        case .library: "books.vertical"
+        case .letters: "envelope"
         case .flash: "externaldrive.badge.exclamationmark"
         case .bench: "point.3.connected.trianglepath.dotted"
         case .hardware: "cpu"
@@ -31,6 +35,7 @@ private enum AppPage: String, CaseIterable, Identifiable {
 public struct DieselCairnRootView: View {
     private let simulationTimer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     @StateObject private var connection = ConnectionManager()
+    @StateObject private var flashSession = FlashStudioSession()
 #if os(iOS)
     @State private var navigationPath: [AppPage] = []
 #else
@@ -142,7 +147,9 @@ public struct DieselCairnRootView: View {
             case .overview: OverviewView(sim: connection.simulator, profile: profile)
             case .diagnostics: DiagnosticsView(sim: connection.simulator)
             case .vehicle: VehicleProfileView(profile: $profile)
-            case .flash: FlashStudioView(profile: profile)
+            case .library: DocumentLibraryView(profile: profile)
+            case .letters: RangeRequestLetterView(profile: profile)
+            case .flash: FlashStudioView(profile: profile, simulator: connection.simulator, session: flashSession)
             case .bench: BenchSimulatorView(sim: connection.simulator)
             case .hardware: VirtualHardwareView(sim: connection.simulator)
             case .adapters:
@@ -519,7 +526,8 @@ private struct VehicleProfileView: View {
                         profileField("NHTSA-reported model code", text: $profile.vinReportedModel)
                         profileField("NHTSA series", text: $profile.vinDecodedSeries)
                         profileField("NHTSA transmission style", text: $profile.vinTransmissionStyle)
-                        profileField("Engine", text: $profile.engine)
+                        profileField("Former fleet operator · owner reported", text: $profile.fleetOperator)
+                        profileField("Fleet number · owner reported", text: $profile.fleetNumber)
                     }
                     Text("RE300 is the rear-engine series badge; PB305 is the school-bus model number. Confirm the factory label and VIN result together.")
                         .font(.caption).foregroundStyle(DieselCairnBrand.muted).padding(.top, 8)
@@ -527,10 +535,14 @@ private struct VehicleProfileView: View {
                 SurfaceCard {
                     SectionEyebrow(text: "ENGINE / ECM IDENTIFIERS")
                     LazyVGrid(columns: fieldColumns, alignment: .leading, spacing: 12) {
+                        profileField("Engine", text: $profile.engine)
+                        profileField("Block casting mark · not serial", text: $profile.engineBlockCastingMark)
                         profileField("Engine serial number", text: $profile.engineSerial)
                         profileField("ECM serial / part number", text: $profile.engineECMSerial)
                         profileField("ECM calibration ID / code", text: $profile.engineCalibrationID)
                     }.padding(.top, 10)
+                    Text("The visible block mark 18502 is recorded as a casting mark only. It does not identify the individual engine; use the engine serial/data plate for that.")
+                        .font(.caption).foregroundStyle(DieselCairnBrand.muted).padding(.top, 8)
                 }
                 SurfaceCard {
                     SectionEyebrow(text: "TRANSMISSION / TCM IDENTIFIERS")
@@ -915,10 +927,14 @@ private struct BenchMetric: View {
 
 private struct FlashStudioView: View {
     let profile: VehicleProfile
+    @ObservedObject var simulator: DiagnosticSimulator
+    @ObservedObject var session: FlashStudioSession
     @State private var module = "Engine ECM"
     @State private var fileName = ""
     @State private var payload: Data?
     @State private var notes = ""
+    @State private var operatorIdentifier = ""
+    @State private var simulatorConsent = false
     @State private var importError: String?
     @State private var showingImporter = false
     @State private var showingExporter = false
@@ -962,8 +978,111 @@ private struct FlashStudioView: View {
                     TextField("Operator notes, source, and intended service action", text: $notes, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder).padding(.top, 6)
                     Button { buildPackage() } label: { Label("Build flash project", systemImage: "shippingbox.fill") }
                         .buttonStyle(.borderedProminent).tint(DieselCairnBrand.actionFill)
-                        .disabled(payload == nil).padding(.top, 6)
+                        .disabled(payload?.isEmpty ?? true).padding(.top, 6)
                     if let packageError { Text(packageError).font(.caption).foregroundStyle(DieselCairnBrand.accent) }
+                }
+                SurfaceCard {
+                    HStack {
+                        SectionEyebrow(text: "SIMULATOR REFLASH DRY RUN")
+                        Spacer()
+                        StatusPill(
+                            text: session.authorizationState.rawValue.uppercased(),
+                            color: session.authorizationState == .approved ? DieselCairnBrand.success : DieselCairnBrand.muted
+                        )
+                    }
+                    Label("SIMULATOR — no vehicle write", systemImage: "shield.lefthalf.filled")
+                        .font(.headline)
+                        .foregroundStyle(DieselCairnBrand.accent)
+                        .padding(.top, 6)
+                    Text("This workflow records administrative evidence for one exact module target and exercises backup, dry-run programming, readback verification, rollback, and audit logging entirely in memory. It does not perform a seed/key exchange or authenticate to Navistar/Allison software.")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.66))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 6)
+
+                    if let target {
+                        Text("Exact target  ·  \(target.module.displayName)  ·  \(target.moduleSerial)  ·  Cal \(target.calibrationID)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.58))
+                            .textSelection(.enabled)
+                            .padding(.top, 7)
+                    } else {
+                        Label(targetIdentityError ?? "Exact target identity is unresolved.", systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(DieselCairnBrand.accent)
+                            .padding(.top, 7)
+                    }
+
+                    Button {
+                        if let target { session.recordSimulatorAuthorization(target: target) }
+                    } label: {
+                        Label("Record simulator authorization fixture", systemImage: "person.badge.key")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(target == nil || session.authorizationState == .approved)
+                    .padding(.top, 8)
+
+                    TextField("Operator identifier", text: $operatorIdentifier)
+                        .textFieldStyle(.roundedBorder)
+                        .padding(.top, 8)
+                    Toggle("I understand this is a simulator-only dry run", isOn: $simulatorConsent)
+                        .tint(DieselCairnBrand.accent)
+                        .padding(.top, 6)
+                    Button {
+                        runSimulatorDryRun()
+                    } label: {
+                        Label(session.dryRunState == .running ? "Running simulator dry run…" : "Run simulator dry run", systemImage: "play.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(DieselCairnBrand.actionFill)
+                    .disabled(
+                        target == nil
+                            || payload?.isEmpty != false
+                            || session.authorizationState != .approved
+                            || operatorIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || !simulatorConsent
+                            || session.dryRunState == .running
+                    )
+                    .padding(.top, 7)
+
+                    if !session.lastMessage.isEmpty {
+                        Text(session.lastMessage)
+                            .font(.caption)
+                            .foregroundStyle(session.dryRunState == .completed ? DieselCairnBrand.success : .white.opacity(0.66))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 7)
+                    }
+
+                    if let report = session.preflightReport {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(report.safetyGates, id: \.kind.rawValue) { gate in
+                                Label(
+                                    gate.passed ? "Gate passed: \(gate.kind.rawValue)" : "Gate blocked: \(gate.kind.rawValue)",
+                                    systemImage: gate.passed ? "checkmark.circle.fill" : "xmark.octagon.fill"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(gate.passed ? DieselCairnBrand.success : DieselCairnBrand.accent)
+                            }
+                            ForEach(report.blockers, id: \.self) { blocker in
+                                Text("• \(blocker)")
+                                    .font(.caption)
+                                    .foregroundStyle(DieselCairnBrand.accent)
+                            }
+                        }
+                        .padding(.top, 7)
+                    }
+
+                    if let log = session.operationLog {
+                        Text("Audit  ·  \(log.finalState.rawValue)  ·  SHA-256 \(log.logDigest)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.58))
+                            .textSelection(.enabled)
+                            .padding(.top, 7)
+                        Text("Protocol authentication: \(log.protocolAuthenticationStatus.rawValue). \(log.protocolAuthenticationSummary)")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.58))
+                            .padding(.top, 3)
+                    }
                 }
                 SurfaceCard {
                     Label("Project is not yet an executable flash program", systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(DieselCairnBrand.accent)
@@ -973,12 +1092,14 @@ private struct FlashStudioView: View {
             }.padding(26).frame(maxWidth: 900).frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Flash Studio")
+        .onChange(of: target?.identifier) { _ in session.clearAuthorization() }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
             do {
                 guard let url = try result.get().first else { return }
                 let hasAccess = url.startAccessingSecurityScopedResource()
                 defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
                 let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                guard !data.isEmpty else { throw ImportFailure.empty }
                 guard data.count <= 64 * 1024 * 1024 else { throw ImportFailure.tooLarge }
                 payload = data
                 fileName = url.lastPathComponent
@@ -987,6 +1108,39 @@ private struct FlashStudioView: View {
         }
         .fileExporter(isPresented: $showingExporter, document: packageDocument, contentType: .json, defaultFilename: "DieselCairn-FlashProject") { result in
             if case .failure(let error) = result { packageError = error.localizedDescription }
+        }
+    }
+
+    private var selectedModuleKind: ReflashModuleKind {
+        module == "Transmission TCM" ? .transmissionTCM : .engineECM
+    }
+
+    private var target: ReflashTargetIdentity? {
+        try? ReflashTargetIdentityBuilder.build(vehicle: profile, module: selectedModuleKind)
+    }
+
+    private var targetIdentityError: String? {
+        do {
+            _ = try ReflashTargetIdentityBuilder.build(vehicle: profile, module: selectedModuleKind)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func runSimulatorDryRun() {
+        guard let payload, let target else { return }
+        let artifact = ReflashPayload(
+            fileName: fileName.isEmpty ? "payload.bin" : fileName,
+            bytes: payload
+        )
+        Task {
+            await session.runSimulatorDryRun(
+                payload: artifact,
+                target: target,
+                operatorIdentifier: operatorIdentifier.trimmingCharacters(in: .whitespacesAndNewlines),
+                simulator: simulator
+            )
         }
     }
 
@@ -1000,8 +1154,15 @@ private struct FlashStudioView: View {
     }
 
     private enum ImportFailure: LocalizedError {
+        case empty
         case tooLarge
-        var errorDescription: String? { "For this first builder version, source files must be 64 MB or smaller." }
+
+        var errorDescription: String? {
+            switch self {
+            case .empty: "The selected source file is empty."
+            case .tooLarge: "For this first builder version, source files must be 64 MB or smaller."
+            }
+        }
     }
 }
 

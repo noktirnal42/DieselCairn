@@ -63,6 +63,10 @@ final class DieselCairnMobileUITests: XCTestCase {
         let buildButton = app.buttons["Build flash project"]
         reveal(buildButton, in: app)
         XCTAssertFalse(buildButton.isEnabled)
+        reveal(app.staticTexts["SIMULATOR — no vehicle write"], in: app)
+        let dryRunButton = app.buttons["Run simulator dry run"]
+        reveal(dryRunButton, in: app)
+        XCTAssertFalse(dryRunButton.isEnabled)
         reveal(app.staticTexts["Project is not yet an executable flash program"], in: app)
         capture("Flash Studio", in: app)
     }

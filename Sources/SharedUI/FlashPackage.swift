@@ -76,8 +76,17 @@ public struct CanTraceFixture: Codable {
     }
 }
 
+public enum FlashPackageBuilderError: Error, Equatable, Hashable, Sendable, LocalizedError {
+    case emptyPayload
+
+    public var errorDescription: String? {
+        "A flash project requires a non-empty source payload."
+    }
+}
+
 public enum FlashPackageBuilder {
     public static func build(vehicle: VehicleProfile, module: String, filename: String, payload: Data, notes: String) throws -> Data {
+        guard !payload.isEmpty else { throw FlashPackageBuilderError.emptyPayload }
         let manifest = FlashProjectManifest(
             format: "DieselCairn Flash Project", formatVersion: 1, projectID: UUID(), createdAt: .now,
             vehicle: vehicle, module: module, sourceFileName: filename, payloadByteCount: payload.count,

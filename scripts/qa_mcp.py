@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build and smoke-test DieselCairn's stdio MCP server without vehicle I/O."""
 
+import base64
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -75,7 +77,7 @@ try:
     )
     assert frame["accepted"]
     j1587 = call(6, "simulator_send_j1587", {"mid": 128, "data": [16, 42]})
-    assert j1587["bytes"] == "80 10 2A 45"
+    assert j1587["bytes"] == "80 10 2A 46"
 
     invalid_calls = [
         ("simulator_send_frame", {"pgn": 61444, "sourceAddress": 0, "priority": 256, "payload": [255] * 8}),
@@ -113,13 +115,123 @@ try:
     project = call(
         18,
         "flash_build_project",
-        {"payloadBase64": __import__("base64").b64encode(payload).decode(), "module": "Engine ECM", "filename": "fixture.bin"},
+        {"payloadBase64": base64.b64encode(payload).decode(), "module": "Engine ECM", "filename": "fixture.bin"},
     )
     valid = call(19, "flash_validate_project", {"projectJSON": json.dumps(project)})
     assert valid["validProject"] and valid["payloadBytes"] == len(payload)
     capability = call(20, "flash_write_capability")
     assert capability["available"] is False and "no live write command" in capability["reason"].lower()
-    print("PASS: MCP initialization, virtual J1939/J1587/BAM, SPN/FMI injection and simulator clear, validation boundaries, flash manifest integrity, and write boundary")
+
+    vin = "1F7ABC12345678901"
+    updated_profile = call(
+        21,
+        "vehicle_update_profile",
+        {
+            "fields": {
+                "vin": vin,
+                "year": "2009",
+                "make": "International",
+                "model": "RE300",
+                "engineECMSerial": "QA-ECM-001",
+                "engineCalibrationID": "QA-CAL-001",
+            }
+        },
+    )
+    assert updated_profile["engineECMSerial"] == "QA-ECM-001"
+    target = {
+        "vehicleVINDigest": hashlib.sha256(vin.encode()).hexdigest(),
+        "modelYear": 2009,
+        "make": "International",
+        "model": "RE300",
+        "module": "engineECM",
+        "moduleSerial": "QA-ECM-001",
+        "calibrationID": "QA-CAL-001",
+    }
+    issued_at = "2026-12-10T00:00:00Z"
+    target_identifier = f"reflash:engineECM:QA-ECM-001:QA-CAL-001:{target['vehicleVINDigest']}"
+    wrong_target_authorization = call(
+        22,
+        "reflash_authorize",
+        {
+            "target": target,
+            "evidence": [
+                {
+                    "identifier": "qa.fixture.compliance",
+                    "kind": "complianceReview",
+                    "status": "approved",
+                    "scope": "programming",
+                    "targetIdentifier": target_identifier,
+                    "issuer": "MCP QA fixture",
+                    "issuedAt": issued_at,
+                },
+                {
+                    "identifier": "qa.fixture.customer",
+                    "kind": "customerAuthorization",
+                    "status": "approved",
+                    "scope": "programming",
+                    "targetIdentifier": "reflash:engineECM:WRONG:QA-CAL-001:" + target["vehicleVINDigest"],
+                    "issuer": "MCP QA fixture",
+                    "issuedAt": issued_at,
+                },
+            ],
+        },
+    )
+    assert wrong_target_authorization["decision"] == "rejected"
+    assert "authorization" not in wrong_target_authorization
+
+    authorization = call(
+        23,
+        "reflash_authorize",
+        {
+            "target": target,
+            "evidence": [
+                {
+                    "identifier": "qa.fixture.compliance",
+                    "kind": "complianceReview",
+                    "status": "approved",
+                    "scope": "programming",
+                    "targetIdentifier": target_identifier,
+                    "issuer": "MCP QA fixture",
+                    "issuedAt": issued_at,
+                },
+                {
+                    "identifier": "qa.fixture.customer",
+                    "kind": "customerAuthorization",
+                    "status": "approved",
+                    "scope": "programming",
+                    "targetIdentifier": target_identifier,
+                    "issuer": "MCP QA fixture",
+                    "issuedAt": issued_at,
+                },
+            ],
+        },
+    )
+    assert authorization["decision"] == "approved"
+    assert authorization["liveWriteAuthorized"] is False
+    assert authorization["protocolAuthenticationStatus"] == "notAttempted"
+
+    reflash_project = call(
+        24,
+        "flash_build_project",
+        {"payloadBase64": base64.b64encode(payload).decode(), "module": "Engine ECM", "filename": "fixture.bin"},
+    )
+    dry_run = call(
+        25,
+        "reflash_write",
+        {
+            "authorizationId": authorization["authorization"]["authorizationID"],
+            "projectJSON": json.dumps(reflash_project),
+            "operatorIdentifier": "mcp-qa",
+            "operatorConsent": True,
+            "mode": "simulator",
+        },
+    )
+    assert dry_run["liveWriteAvailable"] is False
+    assert dry_run["outcome"]["state"] == "completed"
+    assert dry_run["outcome"]["operationLog"]["protocolAuthenticationStatus"] == "notAttempted"
+    assert len(dry_run["outcome"]["operationLog"]["logDigest"]) == 64
+    assert dry_run["logDigestValid"] is True
+    print("PASS: MCP initialization, virtual J1939/J1587/BAM, SPN/FMI injection and simulator clear, validation boundaries, flash manifest integrity, simulator-only reflash authorization/write, journal digest, and live write boundary")
 finally:
     server.terminate()
     server.wait(timeout=5)
