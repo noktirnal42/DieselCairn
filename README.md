@@ -37,6 +37,7 @@ The package-only Mac executable can also be built with `swift build --product Di
 - [RE300 J1939 profile and evidence status](ProtocolSpec.md)
 - [Hardware paths and parts planning](HardwareDesign.md)
 - [Adapter protocol](AdapterProtocol.md)
+- [Off-the-shelf adapter support design](docs/OFF_THE_SHELF_ADAPTERS.md)
 - [Flash Studio requirements](FlashStudioSpec.md)
 - [Simulator guide](docs/SIMULATOR.md)
 - [Virtual bench integration tests](Tests/DieselCairnCoreTests/VirtualBenchIntegrationTests.swift)
