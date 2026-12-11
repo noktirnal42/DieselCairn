@@ -49,4 +49,14 @@ final class SLCANDriverTests: XCTestCase {
         XCTAssertThrowsError(try CANFrame(identifier: 0x800, isExtended: false, data: []))
         XCTAssertThrowsError(try CANFrame(identifier: 1, isExtended: true, data: Array(repeating: 0, count: 9)))
     }
+
+    func testBellErrorReplyDoesNotCorruptNextFrame() throws {
+        let driver = SLCANDriver()
+        let results = driver.ingest(Array("\u{07}t1232AABB\r".utf8))
+        XCTAssertEqual(results.count, 2)
+        guard case .failure = results[0] else { return XCTFail("BEL should be reported as an error") }
+        let frame = try results[1].get()
+        XCTAssertEqual(frame.identifier, 0x123)
+        XCTAssertEqual(frame.data, [0xAA, 0xBB])
+    }
 }
