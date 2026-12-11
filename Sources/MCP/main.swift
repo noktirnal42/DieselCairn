@@ -151,7 +151,10 @@ private final class DieselCairnMCPServer {
             return json(["status": "decoded", "profile": try jsonObject(profile), "source": decoded.source, "notice": "VIN data does not identify ECM/TCM serials or establish calibration compatibility."])
         case "simulator_get_state", "diagnostics_get_state": return json(simulatorState())
         case "simulator_connect":
-            if let scenario = a["scenario"]?.string, let value = SimulatorScenario(rawValue: scenario) { simulator.scenario = value }
+            if let raw = a["scenario"]?.string {
+                guard let value = SimulatorScenario(rawValue: raw) else { throw MCPError.invalid("Unknown simulator scenario: \(raw).") }
+                simulator.scenario = value
+            }
             simulator.startVirtualSession()
             for _ in 0..<8 { simulator.advance() }
             return json(simulatorState())
@@ -165,10 +168,28 @@ private final class DieselCairnMCPServer {
             simulator.injectDemoFault = a["enabled"]?.bool ?? true
             simulator.advance()
             return json(simulatorState())
+        case "simulator_send_fault_code":
+            let spnValue = try uint32(a["spn"], field: "spn")
+            let fmiValue = try uint32(a["fmi"], field: "fmi")
+            let occurrenceValue = a["occurrenceCount"]?.number ?? 1
+            guard spnValue <= 0x7_FFFF, fmiValue <= 31, occurrenceValue.isFinite,
+                  occurrenceValue.rounded(.towardZero) == occurrenceValue, (0...127).contains(occurrenceValue) else {
+                throw MCPError.invalid("SPN must be 0...524287, FMI 0...31, and occurrenceCount 0...127.")
+            }
+            _ = try simulator.sendSyntheticFault(spn: spnValue, fmi: UInt8(fmiValue), occurrenceCount: UInt8(occurrenceValue))
+            return json(simulatorState())
+        case "simulator_clear_faults":
+            guard simulator.isRunning else { throw MCPError.invalid("Connect the isolated virtual bench before clearing simulator faults.") }
+            simulator.clearSimulatorFaults()
+            return json(simulatorState())
         case "simulator_send_frame":
             let pgn = try uint32(a["pgn"], field: "pgn")
-            let source = UInt8(try uint32(a["sourceAddress"], field: "sourceAddress"))
-            let priority = UInt8(try uint32(a["priority"], field: "priority"))
+            let sourceValue = try uint32(a["sourceAddress"], field: "sourceAddress")
+            guard sourceValue <= UInt32(UInt8.max) else { throw MCPError.invalid("sourceAddress must be between 0 and 255.") }
+            let priorityValue = try uint32(a["priority"], field: "priority")
+            guard priorityValue <= 7 else { throw MCPError.invalid("J1939 priority must be between 0 and 7.") }
+            let source = UInt8(sourceValue)
+            let priority = UInt8(priorityValue)
             let payload = try bytePayload(a["payload"])
             let frame = try simulator.sendManualFrame(pgn: pgn, sourceAddress: source, priority: priority, payload: payload)
             return json(["accepted": true, "frame": frameObject(frame), "state": simulatorState()])
@@ -182,15 +203,16 @@ private final class DieselCairnMCPServer {
             let frames = try array.map { item -> J1939Frame in
                 guard let row = item.object else { throw MCPError.invalid("Each frame must be an object.") }
                 let identifier = try uint32(row["identifier"], field: "identifier")
+                guard identifier <= 0x1FFF_FFFF else { throw MCPError.invalid("J1939 identifier must fit in 29 bits.") }
                 return J1939Frame(identifier: identifier, payload: try bytePayload(row["payload"]))
             }
             simulator.loadReplay(frames)
             return json(simulatorState())
         case "simulator_export_trace":
             guard simulator.virtualAdapterConnected else { throw MCPError.invalid("Start a virtual session before exporting a simulator trace.") }
-            let fixture = CanTraceFixture(scenario: simulator.scenario.rawValue, frames: simulator.recentFrames)
-            let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
-            return String(decoding: try encoder.encode(fixture), as: UTF8.self)
+            let frames = simulator.recentFrames.sorted { $0.timestamp < $1.timestamp }
+            let fixture = CanTraceFixture(scenario: simulator.scenario.rawValue, frames: frames)
+            return String(decoding: try fixture.encoded(), as: UTF8.self)
         case "flash_build_project":
             guard let base64 = a["payloadBase64"]?.string, let payload = Data(base64Encoded: base64), !payload.isEmpty else { throw MCPError.invalid("Pass a non-empty payloadBase64 value.") }
             guard payload.count <= 64 * 1024 * 1024 else { throw MCPError.invalid("Flash source files must be 64 MiB or smaller.") }
@@ -220,8 +242,8 @@ private final class DieselCairnMCPServer {
     private func configureSimulator(_ a: [String: JSONValue]) throws {
         if let raw = a["scenario"]?.string { guard let value = SimulatorScenario(rawValue: raw) else { throw MCPError.invalid("Unknown simulator scenario.") }; simulator.scenario = value }
         if let raw = a["adapter"]?.string { guard let value = VirtualAdapterDevice(rawValue: raw) else { throw MCPError.invalid("Unknown virtual adapter profile.") }; simulator.selectAdapter(value) }
-        if let n = a["bitrate"]?.number { guard let value = SimulatedCANBitrate(rawValue: Int(n)) else { throw MCPError.invalid("Unsupported bitrate; use 125000, 250000, 500000, or 1000000.") }; simulator.bitrate = value }
-        if let n = a["busBitrate"]?.number { guard let value = SimulatedCANBitrate(rawValue: Int(n)) else { throw MCPError.invalid("Unsupported bus bitrate.") }; simulator.busBitrate = value }
+        if let n = a["bitrate"]?.number { guard let value = SimulatedCANBitrate(rawValue: try integer(n, field: "bitrate", range: 0...1_000_000)) else { throw MCPError.invalid("Unsupported bitrate; use 125000, 250000, 500000, or 1000000.") }; simulator.bitrate = value }
+        if let n = a["busBitrate"]?.number { guard let value = SimulatedCANBitrate(rawValue: try integer(n, field: "busBitrate", range: 0...1_000_000)) else { throw MCPError.invalid("Unsupported bus bitrate.") }; simulator.busBitrate = value }
         if let n = a["busLoad"]?.number { guard (0...100).contains(n) else { throw MCPError.invalid("busLoad must be between 0 and 100 percent.") }; simulator.simulatedBusLoad = n }
         if let n = a["supplyVoltage"]?.number { guard (0...24).contains(n) else { throw MCPError.invalid("supplyVoltage must be between 0 and 24 volts.") }; simulator.simulatedSupplyVoltage = n }
         setBool(a, "ecuOnline", to: &simulator.ecuNodeOnline)
@@ -236,9 +258,9 @@ private final class DieselCairnMCPServer {
         setBool(a, "termination", to: &simulator.terminationEnabled)
         setBool(a, "injectTransportErrors", to: &simulator.injectTransportErrors)
         setBool(a, "injectDemoFault", to: &simulator.injectDemoFault)
-        if let n = a["gear"]?.number { guard (1...6).contains(Int(n)) else { throw MCPError.invalid("Virtual gear must be 1 through 6.") }; simulator.simulatedGear = Int(n) }
-        if let n = a["j1708IdleBits"]?.number { guard (0...20).contains(Int(n)) else { throw MCPError.invalid("j1708IdleBits must be 0 through 20.") }; simulator.simulatedJ1708IdleBits = Int(n) }
-        if let n = a["j1708Priority"]?.number { guard (1...8).contains(Int(n)) else { throw MCPError.invalid("j1708Priority must be 1 through 8.") }; simulator.simulatedJ1708Priority = UInt8(n) }
+        if let n = a["gear"]?.number { simulator.simulatedGear = try integer(n, field: "gear", range: 1...6) }
+        if let n = a["j1708IdleBits"]?.number { simulator.simulatedJ1708IdleBits = try integer(n, field: "j1708IdleBits", range: 0...20) }
+        if let n = a["j1708Priority"]?.number { simulator.simulatedJ1708Priority = UInt8(try integer(n, field: "j1708Priority", range: 1...8)) }
     }
 
     private func setBool(_ args: [String: JSONValue], _ key: String, to value: inout Bool) { if let v = args[key]?.bool { value = v } }
@@ -287,11 +309,13 @@ private final class DieselCairnMCPServer {
             "j1708Baud": J1708Timing.baudRate, "j1708IdleHighBits": simulator.simulatedJ1708IdleBits,
             "j1708PriorityClass": simulator.simulatedJ1708Priority,
             "j1587Messages": simulator.recentJ1587Messages.map { ["mid": String(format: "%02X", $0.mid), "bytes": $0.bytes.map { String(format: "%02X", $0) }.joined(separator: " "), "timestamp": ISO8601DateFormatter().string(from: $0.timestamp)] },
+            "transportMessages": simulator.recentTransportMessages.map { ["sourceAddress": $0.sourceAddress, "pgn": String(format: "%05X", $0.pgn), "payload": $0.payload.map { String(format: "%02X", $0) }.joined(separator: " "), "source": $0.source.rawValue, "timestamp": ISO8601DateFormatter().string(from: $0.timestamp)] as [String: Any] },
             "readings": simulator.readings.values.sorted { $0.parameter.rawValue < $1.parameter.rawValue }.map { [
                 "parameter": $0.parameter.rawValue, "value": $0.value, "unit": $0.parameter.unit,
                 "source": $0.source.rawValue, "timestamp": ISO8601DateFormatter().string(from: $0.timestamp)
             ] as [String: Any] },
-            "faults": simulator.faults.map { ["code": $0.code, "module": $0.module, "description": $0.description, "active": $0.isActive] as [String: Any] },
+            "faults": simulator.faults.map { ["code": $0.code, "module": $0.module, "description": $0.description, "active": $0.isActive, "spn": $0.spn as Any? ?? NSNull(), "fmi": $0.fmi as Any? ?? NSNull(), "occurrenceCount": $0.occurrenceCount as Any? ?? NSNull()] as [String: Any] },
+            "previouslyActiveFaults": simulator.previouslyActiveFaults.map { ["code": $0.code, "module": $0.module, "description": $0.description, "active": $0.isActive, "spn": $0.spn as Any? ?? NSNull(), "fmi": $0.fmi as Any? ?? NSNull(), "occurrenceCount": $0.occurrenceCount as Any? ?? NSNull()] as [String: Any] },
             "frames": simulator.recentFrames.map(frameObject)
         ]
     }
@@ -305,13 +329,24 @@ private final class DieselCairnMCPServer {
 
     private func uint32(_ value: JSONValue?, field: String) throws -> UInt32 {
         guard let value else { throw MCPError.invalid("Missing \(field).") }
-        if let n = value.number, n >= 0, n <= Double(UInt32.max) { return UInt32(n) }
+        if let n = value.number, n.isFinite, n >= 0, n <= Double(UInt32.max), n.rounded(.towardZero) == n { return UInt32(n) }
         if let s = value.string {
-            let trimmed = s.hasPrefix("0x") ? String(s.dropFirst(2)) : s
-            if let n = UInt32(trimmed, radix: 16) { return n }
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.lowercased().hasPrefix("0x"), let n = UInt32(String(trimmed.dropFirst(2)), radix: 16) { return n }
             if let n = UInt32(trimmed) { return n }
+            if let n = UInt32(trimmed, radix: 16) { return n }
         }
         throw MCPError.invalid("\(field) must be an unsigned integer or hexadecimal string.")
+    }
+
+    private func integer(_ value: Double, field: String, range: ClosedRange<Int>) throws -> Int {
+        guard value.isFinite,
+              value.rounded(.towardZero) == value,
+              value >= Double(range.lowerBound),
+              value <= Double(range.upperBound) else {
+            throw MCPError.invalid("\(field) must be an integer from \(range.lowerBound) through \(range.upperBound).")
+        }
+        return Int(value)
     }
 
     private func bytePayload(_ value: JSONValue?) throws -> [UInt8] {
@@ -392,6 +427,8 @@ private final class DieselCairnMCPServer {
         ]),
         tool("virtual_hardware_configure", "Alias for simulator_set_controls, corresponding to the Virtual hardware screen."),
         tool("simulator_inject_fault", "Enable or clear the virtual ECU's synthetic DM1 fault on the isolated bus.", ["enabled": ["type": "boolean"]]),
+        tool("simulator_send_fault_code", "Transmit a synthetic J1939 DM1 SPN/FMI fixture through the isolated software bus; never sends to a vehicle.", ["spn": ["type": "integer", "minimum": 0, "maximum": 524287], "fmi": ["type": "integer", "minimum": 0, "maximum": 31], "occurrenceCount": ["type": "integer", "minimum": 0, "maximum": 127]], ["spn", "fmi"]),
+        tool("simulator_clear_faults", "Clear only the isolated virtual fault list. No physical ECM/TCM clear command exists.", [:], []),
         tool("simulator_send_frame", "Inject a classic-CAN J1939 frame through the virtual adapter protocol and app decoder.", ["pgn": ["oneOf": [["type": "integer"], ["type": "string"]]], "sourceAddress": ["type": "integer", "minimum": 0, "maximum": 255], "priority": ["type": "integer", "minimum": 0, "maximum": 7], "payload": ["oneOf": [["type": "array", "items": ["type": "integer", "minimum": 0, "maximum": 255], "maxItems": 8], ["type": "string"]]]], ["pgn", "sourceAddress", "priority", "payload"]),
         tool("simulator_send_j1587", "Send a checksum-valid synthetic J1587 message over the isolated virtual J1708 model; this is not physical bus output.", ["mid": ["type": "integer", "minimum": 0, "maximum": 255], "data": ["oneOf": [["type": "array", "items": ["type": "integer", "minimum": 0, "maximum": 255], "maxItems": 19], ["type": "string"]]]], ["mid", "data"]),
         tool("simulator_load_replay", "Replay frames through the virtual adapter path; frames must contain identifier and payload.", ["frames": ["type": "array", "items": ["type": "object"]]], ["frames"]),
