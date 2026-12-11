@@ -586,7 +586,8 @@ private struct DashboardGauge: View {
         let turns = arcStart + (arcEnd - arcStart) * fraction
         // `rotationEffect(.degrees(90))` below rotates the whole arc (and thus this label math) by a quarter turn clockwise.
         let angle = (turns * 2 * .pi) + (.pi / 2)
-        let radius = (diameter / 2) + 20
+        // Labels sit just outside the stroke: half the stroke width plus a small gap.
+        let radius = (diameter / 2) + 9 + 12
         return CGSize(width: cos(angle) * radius, height: sin(angle) * radius)
     }
 
@@ -599,10 +600,12 @@ private struct DashboardGauge: View {
                     Circle()
                         .trim(from: arcStart, to: arcEnd)
                         .stroke(DieselCairnBrand.ink, style: StrokeStyle(lineWidth: 18, lineCap: .round))
+                        .frame(width: diameter, height: diameter)
                         .rotationEffect(.degrees(90))
                     Circle()
                         .trim(from: arcStart, to: arcStart + ((arcEnd - arcStart) * progress))
                         .stroke(accent, style: StrokeStyle(lineWidth: 18, lineCap: .round))
+                        .frame(width: diameter, height: diameter)
                         .rotationEffect(.degrees(90))
                     VStack(spacing: 3) {
                         Text(value.formatted(.number.precision(.fractionLength(0))))
@@ -686,6 +689,7 @@ private struct EngineBlockGraphic: View {
                 Image(systemName: "drop.fill").foregroundStyle(DieselCairnBrand.success).offset(x: width * 0.42, y: height * 0.15)
                 Text("ECM → EEC1 / EEC2 / ET1 / IM1").font(.caption2.monospaced()).foregroundStyle(DieselCairnBrand.muted).offset(y: height * 0.48)
             }
+            .frame(width: width, height: height)
         }
     }
 }
