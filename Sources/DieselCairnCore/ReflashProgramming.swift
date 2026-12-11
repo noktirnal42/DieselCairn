@@ -19,7 +19,7 @@ public enum AdapterTransportKind: String, Codable, Equatable, Hashable, Sendable
     case nativeSerial
 }
 
-public struct AdapterCapabilities: Codable, Equatable, Hashable, Sendable {
+public struct ProgrammingAdapterCapabilities: Codable, Equatable, Hashable, Sendable {
     public let classicJ1939: Bool
     public let j1939TransportProtocol: Bool
     public let j1587OverJ1708: Bool
@@ -41,13 +41,13 @@ public struct AdapterCapabilities: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-public struct AdapterDescription: Codable, Equatable, Hashable, Sendable {
+public struct ProgrammingAdapterDescription: Codable, Equatable, Hashable, Sendable {
     public let identifier: String
     public let displayName: String
     public let transport: AdapterTransportKind
-    public let capabilities: AdapterCapabilities
+    public let capabilities: ProgrammingAdapterCapabilities
 
-    public init(identifier: String, displayName: String, transport: AdapterTransportKind, capabilities: AdapterCapabilities) {
+    public init(identifier: String, displayName: String, transport: AdapterTransportKind, capabilities: ProgrammingAdapterCapabilities) {
         self.identifier = identifier
         self.displayName = displayName
         self.transport = transport
@@ -69,7 +69,7 @@ public struct AdapterControlCommand: Codable, Equatable, Hashable, Sendable {
 /// The narrow transport seam used by a future verified live adapter.
 public protocol VehicleAdapterSession: Sendable {
     var sessionID: UUID { get }
-    var adapterDescription: AdapterDescription { get }
+    var adapterDescription: ProgrammingAdapterDescription { get }
 
     func send(frame: J1939Frame) async throws
     func receive(timeout: TimeInterval) async throws -> J1939Frame
