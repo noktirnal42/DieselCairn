@@ -408,18 +408,24 @@ private struct LiveTelemetryView: View {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     DashboardGauge(value: value(.engineSpeed), maximum: 3000, label: "ENGINE SPEED", unit: "rpm", accent: DieselCairnBrand.accent)
-                        .frame(maxWidth: 430)
+                        .frame(maxWidth: .infinity)
                     dashboardSideRail
+                        .frame(maxWidth: .infinity)
                 }
                 VStack(spacing: 12) {
                     DashboardGauge(value: value(.engineSpeed), maximum: 3000, label: "ENGINE SPEED", unit: "rpm", accent: DieselCairnBrand.accent)
                     dashboardSideRail
                 }
             }
+            .frame(maxWidth: .infinity)
             SurfaceCard {
                 SectionEyebrow(text: "POWERTRAIN STATE")
                 HStack(spacing: 14) {
-                    DashboardValue(title: "GEAR", value: sim.selectedGear.map(String.init) ?? "—", unit: sim.selectedRange ?? "range unavailable")
+                    DashboardValue(
+                        title: "GEAR",
+                        value: sim.selectedGear.map(String.init) ?? "—",
+                        unit: sim.selectedRange.map { "range \($0)" } ?? "range unavailable"
+                    )
                     DashboardValue(title: "LOAD", value: formatted(.engineLoad), unit: "%")
                     DashboardValue(title: "COOLANT", value: formatted(.coolantTemperature), unit: "°C")
                 }
@@ -433,7 +439,7 @@ private struct LiveTelemetryView: View {
             DashboardValueCard(parameter: .coolantTemperature, reading: sim.readings[.coolantTemperature], accent: DieselCairnBrand.success)
             DashboardValueCard(parameter: .intakeManifoldPressure, reading: sim.readings[.intakeManifoldPressure], accent: DieselCairnBrand.accent)
         }
-        .frame(maxWidth: 300)
+        .frame(maxWidth: .infinity)
     }
 
     private func value(_ parameter: RE300Parameter) -> Double {
@@ -470,14 +476,20 @@ private struct TelemetryMetricCard: View {
                 Text(parameter.pgn.title).font(.caption2.monospaced()).foregroundStyle(DieselCairnBrand.muted)
             }
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(reading?.value.formatted(.number.precision(.fractionLength(0...1))) ?? "—")
-                    .font(.system(size: 27, weight: .medium, design: .monospaced))
-                    .monospacedDigit()
-                Text(parameter.unit).font(.caption).foregroundStyle(DieselCairnBrand.muted)
-                Spacer()
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(reading?.value.formatted(.number.precision(.fractionLength(0...1))) ?? "—")
+                        .font(.system(size: 27, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text(parameter.unit).font(.caption).foregroundStyle(DieselCairnBrand.muted)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
                 Text(reading?.source.rawValue ?? "NO DATA")
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .foregroundStyle(reading == nil ? DieselCairnBrand.muted : DieselCairnBrand.success)
+                    .lineLimit(1)
             }
             ParameterBar(progress: normalizedValue, tint: parameter == .coolantTemperature ? DieselCairnBrand.warning : DieselCairnBrand.accent)
             Text(parameterDescription)
@@ -485,6 +497,7 @@ private struct TelemetryMetricCard: View {
                 .foregroundStyle(DieselCairnBrand.muted)
                 .lineLimit(2)
         }
+        .frame(minHeight: 150, alignment: .top)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(parameter.rawValue), \(reading?.value.formatted(.number.precision(.fractionLength(0...1))) ?? "no data") \(parameter.unit)")
     }
@@ -564,30 +577,49 @@ private struct DashboardGauge: View {
 
     private var progress: Double { min(max(value / maximum, 0), 1) }
 
+    /// Fraction of the circle's circumference where the gauge arc starts/ends, matching the `trim` below.
+    private let arcStart: Double = 0.13
+    private let arcEnd: Double = 0.87
+
+    /// Position of a gradation along the arc, in the same coordinate space as the arc/ring (a square of side `diameter`, centered at the origin).
+    private func gradationOffset(fraction: Double, diameter: CGFloat) -> CGSize {
+        let turns = arcStart + (arcEnd - arcStart) * fraction
+        // `rotationEffect(.degrees(90))` below rotates the whole arc (and thus this label math) by a quarter turn clockwise.
+        let angle = (turns * 2 * .pi) + (.pi / 2)
+        let radius = (diameter / 2) + 16
+        return CGSize(width: cos(angle) * radius, height: sin(angle) * radius)
+    }
+
     var body: some View {
         SurfaceCard {
             SectionEyebrow(text: label)
-            ZStack {
-                Circle()
-                    .trim(from: 0.13, to: 0.87)
-                    .stroke(DieselCairnBrand.ink, style: StrokeStyle(lineWidth: 18, lineCap: .round))
-                    .rotationEffect(.degrees(90))
-                Circle()
-                    .trim(from: 0.13, to: 0.13 + (0.74 * progress))
-                    .stroke(accent, style: StrokeStyle(lineWidth: 18, lineCap: .round))
-                    .rotationEffect(.degrees(90))
-                VStack(spacing: 3) {
-                    Text(value.formatted(.number.precision(.fractionLength(0))))
-                        .font(.system(size: 48, weight: .medium, design: .monospaced))
-                        .monospacedDigit()
-                    Text(unit).font(.caption).foregroundStyle(DieselCairnBrand.muted)
+            GeometryReader { proxy in
+                let diameter = min(proxy.size.width, proxy.size.height) - 36
+                ZStack {
+                    Circle()
+                        .trim(from: arcStart, to: arcEnd)
+                        .stroke(DieselCairnBrand.ink, style: StrokeStyle(lineWidth: 18, lineCap: .round))
+                        .rotationEffect(.degrees(90))
+                    Circle()
+                        .trim(from: arcStart, to: arcStart + ((arcEnd - arcStart) * progress))
+                        .stroke(accent, style: StrokeStyle(lineWidth: 18, lineCap: .round))
+                        .rotationEffect(.degrees(90))
+                    VStack(spacing: 3) {
+                        Text(value.formatted(.number.precision(.fractionLength(0))))
+                            .font(.system(size: 48, weight: .medium, design: .monospaced))
+                            .monospacedDigit()
+                        Text(unit).font(.caption).foregroundStyle(DieselCairnBrand.muted)
+                    }
+                    ForEach(Array(stride(from: 0.0, through: 1.0, by: 0.25)), id: \.self) { fraction in
+                        Text((maximum * fraction).formatted(.number.precision(.fractionLength(0))))
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(DieselCairnBrand.muted)
+                            .offset(gradationOffset(fraction: fraction, diameter: diameter))
+                    }
                 }
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
             .frame(minHeight: 250)
-            Text("0       750       1500       2250       3000")
-                .font(.caption2.monospaced())
-                .foregroundStyle(DieselCairnBrand.muted)
-                .frame(maxWidth: .infinity)
         }
     }
 }
@@ -619,7 +651,7 @@ private struct EngineTelemetryDiagram: View {
                     }
                     .frame(width: proxy.size.width, height: proxy.size.height)
                 }
-                .frame(height: 230)
+                .frame(height: 170)
             }
         }
     }
