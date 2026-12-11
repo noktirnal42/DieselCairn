@@ -46,7 +46,7 @@
 
 ## Simulation and release evidence
 
-- [ ] Complete J1939 simulator coverage: receive-side BAM is implemented; add expiry/pacing, transmit BAM, RTS/CTS, address claim, DM2, request timeout and broader error injection.
+- [ ] Complete J1939 simulator coverage: receive-side BAM and receive-side RTS/CTS (`J1939RTSCTSReceiver`) are implemented; add expiry/pacing, transmit BAM, transmit-side RTS/CTS (as an initiator), address claim, DM2, request timeout and broader error injection.
 - [ ] Update graphical wiki, GitHub Pages and printable PDF manuals after engineering decisions; verify citations, links and rendered pages.
 - [x] Publish the source/docs remote; keep build products, secrets, owner VIN/captures and licensed OEM files out of the public repository.
 - [ ] Expand PC/GUI multi-link simulation and firmware emulation where peripheral models are accurate; record model limits.
