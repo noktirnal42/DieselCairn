@@ -28,12 +28,52 @@ The JSON package is a project container only. It is not currently executable or 
 
 Before creating executable procedures, document the exact ECM and TCM hardware/software generations, original calibration IDs, manufacturer-supported file acquisition route, container layout, authenticity checks, programming service/protocol, required credentials or OEM workflow, timing/flow-control, erase/program granularity, recovery/boot behavior, power requirements, and post-flash checks. The first implementation must use manufacturer-authorized source files and procedures for this exact vehicle configuration.
 
-## Sixth-range assessment workflow
+## Sixth-range (6th gear) enablement — core capability
 
-- Read Allison transmission family/model and serial from tag; read TCM serial, generation, calibration ID, and current max range.
+Sixth-range enablement for the Allison MD3060 is a **core DieselCairn capability**. The workflow uses the same factory mechanism (TCM calibration update via RP1210/USB-NR) with a guided, verified, reversible process.
+
+### Assessment workflow (evidence collector + eligibility gate)
+
+- Read Allison transmission family/model and serial from tag; read TCM serial, generation, calibration ID (CIN), and current max range.
 - Capture VIN, tire speed rating, relevant N/V/ratio data, installed gear/sensor hardware, and requested operation.
-- Attach OEM approval and Allison support correspondence/track record when required.
-- Match only the authorized Allison calibration/profile for the exact target.
-- Show an eligibility result with every unresolved condition; never emit a generic “unlock sixth” write.
+- Attach OEM approval and Allison support correspondence/track record when required (per SIL 19-TR-08).
+- Match only the authorized Allison calibration/profile for the exact target (CIN-matched).
+- Show an eligibility result with every unresolved condition (tire/axle ratio, OEM letter, hardware, TCM generation).
 
-Allison SIL 19-TR-08 (Rev D) states the hardware and OEM approval dependencies. This workflow is an evidence collector; it does not replace an Allison-authorized service outlet or create its own calibration.
+### Programming workflow (core capability with safety gates)
+
+1. **Immutable backup**: read and archive full original TCM calibration image (SHA-256, timestamp, VIN)
+2. **Target calibration**: select CIN-matched 6-speed calibration from owner-licensed Allison package
+3. **Compatibility report**: CID match, checksum, parameter diff (max range, shift tables, ratios), SIL 19-TR-08 flags
+4. **Bench dry-run**: program simulator/bench TCM → verify readback → fault scan
+5. **Stable-power gate**: voltage > 12.5V sustained, adapter heartbeat, explicit confirmation
+6. **Vehicle flash**: RP1210/USB-NR program → verify → post-write identity/fault scan
+7. **Road test**: live gear/slip/temp logging, shift quality checklist
+8. **One-tap restore**: reflash original backup image
+
+Allison SIL 19-TR-08 (Rev D) states the hardware and OEM approval dependencies. The workflow implements the factory mechanism independently; it does not replace an Allison-authorized service outlet or create its own calibration.
+
+## ECM/TCM pairing — core capability
+
+ECM/TCM pairing is a **core DieselCairn capability**. When an ECM or TCM is replaced, re-flashed, or swapped, DieselCairn brings the pair back into a consistent, communicating, verified configuration.
+
+### Pairing workflow
+
+1. **Inventory**: read ECM (VIN, ESN, SID, calibration ID, transmission-type param) and TCM (serial, CIN, calibration ID, engine-type config, max range)
+2. **Compare**: show every mismatch (transmission-type vs actual, gear count, VIN binding, engine-type config)
+3. **Resolve**:
+   - Write TCM engine-type/max-torque/retarder config (via DOC/RP1210)
+   - Write ECM transmission-type/gear-count (via NavKal/RP1210)
+   - Clear adaptive values (TCM clutch fill, ECM fuel trims) per documented service procedure
+4. **Verify**: live J1939 capture → TSC1/ETC/EEC handshake, no DTCs, gear display matches
+5. **Export pairing report**: timestamp, VIN, before/after params, operator, hash
+
+### Safety gates (shared with all writes)
+
+- Immutable backup of both modules before any write
+- Payload hash verification (SHA-256)
+- Stable-power check (voltage > 12.5V, adapter heartbeat)
+- Explicit plan review and user confirmation
+- Bench validation (dry-run) before vehicle write
+- Post-write verification (identity, fault scan, handshake)
+- Signed operation log with rollback path

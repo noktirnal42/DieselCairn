@@ -75,8 +75,9 @@ public enum J1939FaultCatalog {
         let records = stride(from: 2, to: end, by: 4)
         return records.compactMap { offset in
             let record = Array(payload[offset..<(offset + 4)])
-            let spn = UInt32(record[0]) | (UInt32(record[1]) << 8) | (UInt32(record[2] & 0x07) << 16)
-            let fmi = (record[2] >> 3) & 0x1F
+            // SAE J1939-73: byte 3 bits 8-6 are SPN bits 18-16, bits 5-1 are the FMI.
+            let spn = UInt32(record[0]) | (UInt32(record[1]) << 8) | (UInt32(record[2] >> 5) << 16)
+            let fmi = record[2] & 0x1F
             let occurrence = record[3] & 0x7F
             let conversionMethod = (record[3] & 0x80) != 0
             return J1939DTC(spn: spn, fmi: fmi, occurrenceCount: occurrence, conversionMethod: conversionMethod)
@@ -88,7 +89,7 @@ public enum J1939FaultCatalog {
         let spn = dtc.spn & 0x7_FFFF
         let byte2 = UInt8(spn & 0xFF)
         let byte3 = UInt8((spn >> 8) & 0xFF)
-        let byte4 = UInt8((spn >> 16) & 0x07) | ((dtc.fmi & 0x1F) << 3)
+        let byte4 = UInt8((spn >> 16) & 0x07) << 5 | (dtc.fmi & 0x1F)
         let byte5 = (dtc.occurrenceCount & 0x7F) | (dtc.conversionMethod ? 0x80 : 0)
         return [0, 0, byte2, byte3, byte4, byte5, 0xFF, 0xFF]
     }

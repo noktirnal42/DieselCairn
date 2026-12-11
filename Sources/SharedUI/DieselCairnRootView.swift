@@ -9,6 +9,8 @@ private enum AppPage: String, CaseIterable, Identifiable {
     case overview = "Overview"
     case diagnostics = "Diagnostics"
     case vehicle = "Vehicle profile"
+    case library = "Document library"
+    case letters = "Request letters"
     case flash = "Flash Studio"
     case bench = "CAN / J1708 bench"
     case hardware = "Virtual hardware"
@@ -19,6 +21,8 @@ private enum AppPage: String, CaseIterable, Identifiable {
         case .overview: "gauge.with.needle"
         case .diagnostics: "waveform.path.ecg.rectangle"
         case .vehicle: "bus"
+        case .library: "books.vertical"
+        case .letters: "envelope"
         case .flash: "externaldrive.badge.exclamationmark"
         case .bench: "point.3.connected.trianglepath.dotted"
         case .hardware: "cpu"
@@ -142,6 +146,8 @@ public struct DieselCairnRootView: View {
             case .overview: OverviewView(sim: connection.simulator, profile: profile)
             case .diagnostics: DiagnosticsView(sim: connection.simulator)
             case .vehicle: VehicleProfileView(profile: $profile)
+            case .library: DocumentLibraryView(profile: profile)
+            case .letters: RangeRequestLetterView(profile: profile)
             case .flash: FlashStudioView(profile: profile)
             case .bench: BenchSimulatorView(sim: connection.simulator)
             case .hardware: VirtualHardwareView(sim: connection.simulator)
@@ -519,7 +525,8 @@ private struct VehicleProfileView: View {
                         profileField("NHTSA-reported model code", text: $profile.vinReportedModel)
                         profileField("NHTSA series", text: $profile.vinDecodedSeries)
                         profileField("NHTSA transmission style", text: $profile.vinTransmissionStyle)
-                        profileField("Engine", text: $profile.engine)
+                        profileField("Former fleet operator · owner reported", text: $profile.fleetOperator)
+                        profileField("Fleet number · owner reported", text: $profile.fleetNumber)
                     }
                     Text("RE300 is the rear-engine series badge; PB305 is the school-bus model number. Confirm the factory label and VIN result together.")
                         .font(.caption).foregroundStyle(DieselCairnBrand.muted).padding(.top, 8)
@@ -527,10 +534,14 @@ private struct VehicleProfileView: View {
                 SurfaceCard {
                     SectionEyebrow(text: "ENGINE / ECM IDENTIFIERS")
                     LazyVGrid(columns: fieldColumns, alignment: .leading, spacing: 12) {
+                        profileField("Engine", text: $profile.engine)
+                        profileField("Block casting mark · not serial", text: $profile.engineBlockCastingMark)
                         profileField("Engine serial number", text: $profile.engineSerial)
                         profileField("ECM serial / part number", text: $profile.engineECMSerial)
                         profileField("ECM calibration ID / code", text: $profile.engineCalibrationID)
                     }.padding(.top, 10)
+                    Text("The visible block mark 18502 is recorded as a casting mark only. It does not identify the individual engine; use the engine serial/data plate for that.")
+                        .font(.caption).foregroundStyle(DieselCairnBrand.muted).padding(.top, 8)
                 }
                 SurfaceCard {
                     SectionEyebrow(text: "TRANSMISSION / TCM IDENTIFIERS")

@@ -20,12 +20,13 @@ public struct J1587Message: Codable, Equatable, Sendable {
     public static func make(mid: UInt8, data: [UInt8], timestamp: Date = .now) throws -> J1587Message {
         guard data.count <= 19 else { throw J1587Error.tooLong }
         let body = [mid] + data
-        let checksum = UInt8(truncatingIfNeeded: 0xFF - body.reduce(0) { $0 + Int($1) })
+        // SAE J1708: checksum is the two's complement of the byte sum, so all bytes sum to 0 modulo 256.
+        let checksum = UInt8(truncatingIfNeeded: 0 &- body.reduce(0) { $0 + Int($1) })
         return try J1587Message(bytes: body + [checksum], timestamp: timestamp)
     }
 
     public static func hasValidChecksum(_ bytes: [UInt8]) -> Bool {
-        (2...21).contains(bytes.count) && UInt8(truncatingIfNeeded: bytes.reduce(0) { $0 + Int($1) }) == 0xFF
+        (2...21).contains(bytes.count) && UInt8(truncatingIfNeeded: bytes.reduce(0) { $0 + Int($1) }) == 0x00
     }
 }
 
