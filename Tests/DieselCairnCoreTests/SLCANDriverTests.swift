@@ -1,5 +1,5 @@
 import XCTest
-import iScanCore
+import DieselCairnCore
 
 final class SLCANDriverTests: XCTestCase {
     func testOpenSequenceStartsListenOnly() throws {
