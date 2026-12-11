@@ -11,8 +11,14 @@ public struct VehicleProfile: Codable, Equatable, Sendable {
     public var vinReportedModel: String = ""
     public var vinDecodedSeries: String = ""
     public var vinTransmissionStyle: String = ""
+    /// Former fleet operator reported by the owner; not a VIN-decoded attribute. Left blank by default; not published.
+    public var fleetOperator: String = ""
+    /// District fleet identifier reported by the owner. Left blank by default; not published.
+    public var fleetNumber: String = ""
     public var engine: String = "MaxxForce DT"
     public var engineSerial: String = ""
+    /// Visible cast mark reported from the engine block; not a unique engine serial.
+    public var engineBlockCastingMark: String = "18502"
     public var engineECMSerial: String = ""
     public var engineCalibrationID: String = ""
     /// Owner-reported transmission identification; verify the nameplate before target-specific work.
@@ -27,8 +33,8 @@ public struct VehicleProfile: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case vin, year, make, model, vinDecodedModel, vinReportedModel, vinDecodedSeries, vinTransmissionStyle, engine
-        case engineSerial, engineECMSerial, engineCalibrationID
+        case vin, year, make, model, vinDecodedModel, vinReportedModel, vinDecodedSeries, vinTransmissionStyle
+        case fleetOperator, fleetNumber, engine, engineSerial, engineBlockCastingMark, engineECMSerial, engineCalibrationID
         case transmissionSeries, transmissionModel, transmissionSerial, tcmSerial, transmissionCalibrationID
         case notes, vinDecodeSource
     }
@@ -43,8 +49,11 @@ public struct VehicleProfile: Codable, Equatable, Sendable {
         vinReportedModel = try values.decodeIfPresent(String.self, forKey: .vinReportedModel) ?? ""
         vinDecodedSeries = try values.decodeIfPresent(String.self, forKey: .vinDecodedSeries) ?? ""
         vinTransmissionStyle = try values.decodeIfPresent(String.self, forKey: .vinTransmissionStyle) ?? ""
+        fleetOperator = try values.decodeIfPresent(String.self, forKey: .fleetOperator) ?? ""
+        fleetNumber = try values.decodeIfPresent(String.self, forKey: .fleetNumber) ?? ""
         engine = try values.decodeIfPresent(String.self, forKey: .engine) ?? "MaxxForce DT"
         engineSerial = try values.decodeIfPresent(String.self, forKey: .engineSerial) ?? ""
+        engineBlockCastingMark = try values.decodeIfPresent(String.self, forKey: .engineBlockCastingMark) ?? "18502"
         engineECMSerial = try values.decodeIfPresent(String.self, forKey: .engineECMSerial) ?? ""
         engineCalibrationID = try values.decodeIfPresent(String.self, forKey: .engineCalibrationID) ?? ""
         transmissionSeries = try values.decodeIfPresent(String.self, forKey: .transmissionSeries) ?? "Allison 3000 Series"

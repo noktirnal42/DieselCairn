@@ -6,8 +6,10 @@ final class J1587ModelTests: XCTestCase {
         let message = try J1587Message.make(mid: 128, data: [0x10, 0x2A])
         XCTAssertEqual(message.mid, 128)
         XCTAssertEqual(message.dataBytes, [0x10, 0x2A])
-        XCTAssertEqual(message.bytes.reduce(0) { $0 + Int($1) } & 0xFF, 0xFF)
+        XCTAssertEqual(message.bytes.reduce(0) { $0 + Int($1) } & 0xFF, 0x00)
         XCTAssertTrue(J1587Message.hasValidChecksum(message.bytes))
+        // Known vector: MID 128, PID 190 (engine speed) data 0x10 0x27 -> checksum two's complement.
+        XCTAssertEqual(try J1587Message.make(mid: 128, data: [0xBE, 0x10, 0x27]).bytes.last, 0x00 &- (128 &+ 0xBE &+ 0x10 &+ 0x27))
     }
 
     func testRejectsInvalidChecksumAndOversizeMessage() throws {

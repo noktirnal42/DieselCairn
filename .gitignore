@@ -54,3 +54,7 @@ site/
 !Sources/Assets/Assets.xcassets/AppIcon.appiconset/*.png
 !docs/**/*.pdf
 !output/pdf/*.pdf
+
+# Vendor software, manuals, licensed data (never commit)
+/archive/*
+!/archive/README.md
