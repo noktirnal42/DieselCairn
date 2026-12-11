@@ -1,5 +1,5 @@
 import XCTest
-import iScanModels
+import DieselCairnModels
 
 final class VehicleProfileTests: XCTestCase {
     func testOwnerReportedAllisonIdentityIsPresentInNewProfiles() {

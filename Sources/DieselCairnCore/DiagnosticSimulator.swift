@@ -1,6 +1,6 @@
 import Foundation
 import Combine
-import iScanModels
+import DieselCairnModels
 
 public enum SimulatorScenario: String, CaseIterable, Identifiable {
     case curbsideIdle = "Curbside idle"

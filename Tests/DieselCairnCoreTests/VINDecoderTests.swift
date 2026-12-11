@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
-import iScanCore
-import iScanModels
+import DieselCairnCore
+import DieselCairnModels
 
 final class VINDecoderTests: XCTestCase {
     func testDefaultVehicleProfileUsesOwnerConfirmedSchoolBusModelNumber() {

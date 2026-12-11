@@ -1,5 +1,5 @@
 import Foundation
-import iScanModels
+import DieselCairnModels
 
 public enum J1939DecodeError: Error, LocalizedError {
     case shortPayload

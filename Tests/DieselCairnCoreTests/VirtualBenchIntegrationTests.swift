@@ -1,6 +1,6 @@
 import XCTest
-import iScanCore
-import iScanModels
+import DieselCairnCore
+import DieselCairnModels
 
 @MainActor
 final class VirtualBenchIntegrationTests: XCTestCase {

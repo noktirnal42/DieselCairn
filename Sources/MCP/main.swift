@@ -2,8 +2,8 @@ import Foundation
 import CryptoKit
 import Dispatch
 import Darwin
-import iScanCore
-import iScanModels
+import DieselCairnCore
+import DieselCairnModels
 import DieselCairnUI
 
 private struct RPCRequest: Decodable {
