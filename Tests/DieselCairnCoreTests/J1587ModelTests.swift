@@ -1,5 +1,5 @@
 import XCTest
-import iScanModels
+import DieselCairnModels
 
 final class J1587ModelTests: XCTestCase {
     func testChecksumConstructionAndValidation() throws {

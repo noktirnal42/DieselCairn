@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 import CryptoKit
-import iScanModels
+import DieselCairnModels
 
 public struct FlashProjectManifest: Codable {
     public let format: String

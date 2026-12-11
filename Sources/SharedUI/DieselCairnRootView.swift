@@ -2,8 +2,8 @@ import SwiftUI
 import Combine
 import CryptoKit
 import UniformTypeIdentifiers
-import iScanCore
-import iScanModels
+import DieselCairnCore
+import DieselCairnModels
 
 private enum AppPage: String, CaseIterable, Identifiable {
     case overview = "Overview"
