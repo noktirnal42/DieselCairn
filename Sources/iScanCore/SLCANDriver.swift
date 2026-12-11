@@ -49,10 +49,17 @@ public final class SLCANDriver: AdapterDriver {
     public func ingest(_ bytes: [UInt8]) -> [Result<CANFrame, AdapterDriverError>] {
         buffer.append(contentsOf: bytes)
         var output: [Result<CANFrame, AdapterDriverError>] = []
-        while let end = buffer.firstIndex(of: 0x0D) {
+        // CR ends a record. BEL (0x07) is the adapter's error reply and is not followed by CR,
+        // so it ends a record by itself; any partial bytes before it are discarded.
+        while let end = buffer.firstIndex(where: { $0 == 0x0D || $0 == 0x07 }) {
+            let terminator = buffer[end]
             let line = String(decoding: buffer[..<end], as: UTF8.self)
             buffer.removeFirst(end + 1)
-            if line.isEmpty || line == "\u{07}" { continue } // bare CR (ack) or BEL (error) carry no frame
+            if terminator == 0x07 {
+                output.append(.failure(.malformedLine("adapter error reply (BEL)")))
+                continue
+            }
+            if line.isEmpty { continue } // bare CR is an ack and carries no frame
             output.append(Self.parse(line: line))
         }
         if buffer.count > 64 {
