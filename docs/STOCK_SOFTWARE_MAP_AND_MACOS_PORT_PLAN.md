@@ -1,14 +1,30 @@
 # Stock Software and Driver Map, and macOS Port Plan
 
-Status: first-pass survey of the repository at commit `998d36f` (2026-12-10). Everything here comes from the files in this repo. Nothing was observed on a vehicle, an adapter, or a vendor installer. Where that matters, the text says so.
+Status: first-pass survey of the Git repository at commit `998d36f` (2026-12-10), revised 2026-12-11 after reading the owner's local `i_scan` working folder (not in Git) on their Mac. "i_scan" is the owner's folder name for this RE effort; the app itself is DieselCairn. There is no separate stock "iScan" product — that open question from the first draft is resolved.
 
-## 1. Read this first: what the repo does and does not contain
+## 1. Read this first: what is in Git vs. what is in the local `i_scan` working folder
 
-1. **No stock/vendor binaries, installers, drivers, decompilation output, disassembly, or Ghidra projects are in this repository.** `FIRMWARE_RESEARCH.md` states that no firmware or calibration binary was downloaded, and the OEM PDFs it mentions were kept outside Git in `/tmp/i_scan_research/`. There is therefore nothing here to decompile or recompile yet. Any "RE" work on stock software so far has been done against public documentation only.
-2. **DieselCairn is already a native macOS/iOS Swift app**, not a port of a stock app. The macOS port question is therefore mostly about (a) replacing the vendor tools the workflow depends on, and (b) finishing the adapter, driver and protocol layers that are still stubs.
-3. **"iScan" appears only as a leftover module name.** The SwiftPM targets `iScanCore` and `iScanModels` (and the test imports) carry it. No file documents what the "iScan" stock product is. The project goal ("stock software ... owned by them") needs that product identified. See open questions in section 8.
+The Git repository (`DieselCairn`) and the owner's local `i_scan` folder are two views of the same project at different stages. `i_scan` is ahead of Git: it has newer source files (`J1939Discovery.swift`, `J1939Transport.swift`, `J1939DiagnosticCode.swift`, `CandumpLogParser.swift`, `DocumentLibraryIndexer.swift`, `OEMPluginContracts.swift`, `RangeIncreaseRequest.swift`, matching tests and fixtures) that are not yet pushed, plus an `archive/` directory (about 25 GB, explicitly "NOT in Git") that holds the vendor-tool research this doc originally said didn't exist.
 
-For this document, "stock software" means the vendor toolchain the repo's research says the real vehicle workflow depends on: Navistar NavKal and NED, Allison DOC (and TCM Reflash), the RP1210 vehicle-interface layer those tools use, and any off-the-shelf scan-tool hardware. The unidentified "iScan" product is tracked separately as an open item.
+1. **Vendor installers and drivers are present on disk**, under `i_scan/archive/software/{allison,navistar,nexiq,other}/` and mirrored into a VM-exchange staging area (`archive/vm_exchange/stage*`): Allison DOC Classic and DOC 2026 installers, Allison TCM Reflash USBNR v2.20, Allison driver/RP1210 packages (DPA4, DLA, DrewTech, Noregon), Navistar NavKal, Navistar Engine Diagnostics, ServiceMaxx (J1708 and MWM), Diamond Logic Builder, HeRo, International HABS/IPC, TRW ABS, and NEXIQ eTechnician 2.16 plus its USB-Link 2 driver. Each vendor folder has a `MANIFEST.json`/`SHA256SUMS` recording source and hash.
+2. **Static analysis has already been run** on several of these: `javap` decompilation of Navistar's SDS Java tooling (including classes named `seedkey.exe`/`seedkey-32.exe`, `rp1210-buffer.exe`, `J1708Protocol`, `J1939Protocol`, `RP1210A`), extraction of the NavKal `.jar`, and a Ghidra static pass on the Allison TCM Reflash USBNR executable. A separate `.work/axiom` and `.work/tmp/tcm-container` area contains multiple reconstructed/patched variants of a TCM Reflash stub executable (`STUB32-reconstructed.exe`, `tcm-inner-restored-v2/3/4.exe`).
+3. **`archive/GAPS.md`** (the owner's own planning note, reframed 2026-12-07) states the project's intent plainly: because the owner lacks vendor subscriptions, DieselCairn's "core deliverable" is reverse-engineering the Allison TCM Reflash calibration container format and the Navistar ECM parameter-write protocol — including checksum/signature structure and **seed/key challenge-response** — well enough to build and write an independently-produced sixth-gear-range calibration without going through Allison's OEM-approval process, and without an ongoing subscription.
+4. **DieselCairn's own spec documents disagree with that goal.** `ProtocolSpec.md` states: "No sixth-gear toggle, proprietary calibration edit, security bypass, or write routine is implemented in this repository," and "It must not synthesize pairing credentials, bypass authentication, or guess a calibration from VIN alone." `FlashStudioSpec.md` says the same: "Never modify signed/calibrated bytes without a documented, authorized procedure." Allison's own SIL 19-TR-08 (already saved in the archive) says a higher gear-range calibration requires OEM factory approval naming this VIN and TCM serial — Allison and the owner cannot authorize it themselves.
+
+**What I will not do, and why:** I won't extend the seed/key or calibration-container reverse engineering toward producing a working, self-issued sixth-range (or any other) calibration write for the TCM or ECM, or help rebuild the patched `STUB32`/`tcm-inner-restored` executables toward that end. This is a vehicle used to carry schoolchildren, its transmission's maximum gear range is gated by the tire speed rating and the OEM's own safety sign-off, and bypassing that gate is a safety bypass, not an interoperability gap — exactly what DieselCairn's own specs already forbid. I can keep doing the legitimate parts of this: documenting the protocols, building DieselCairn's own open adapter/transport code, reading diagnostic data, and pursuing Allison's actual approval path (SIL 19-TR-08 Path A: an OEM letter naming this VIN/serial, or Path B: calibration load history by TCM serial) or a licensed third-party reflash service, both of which the archive already has contact/process notes for. If you want the seed-key/container work to continue for pure protocol documentation (not a write path), say so explicitly and I'll scope it that way, but I'd stop short of anything that produces an executable, unapproved write.
+
+For the rest of this document, "stock software" means the vendor toolchain above (NavKal, NED, ServiceMaxx, Allison DOC/TCM Reflash, NEXIQ eTechnician, and the RP1210 driver layer they all sit on).
+
+## 1a. What's actually missing vs. what just needs sourcing
+
+Given the inventory above, very little is missing. The gaps in `archive/GAPS.md` that are genuinely open and lawful to pursue are mostly hardware/logistics, not software acquisition:
+
+- An x86_64 Windows VM (the current UTM VM is ARM64 and can't load the RP1210 kernel drivers NavKal/DOC/TCM Reflash need) — a local VM config task, not a download.
+- A NEXIQ USB-Link adapter to capture live RP1210 traffic — hardware the owner needs to confirm they have.
+- The Allison SIL 19-TR-08 OEM-approval letter itself (Path A) — requires contacting Navistar/International, not something to fetch.
+- Community reflash-service contact details (Chuck Cassady, MaxxForce Solutions, etc.) — already partially researched in `archive/forums_research/`.
+
+I did not download anything further in this pass. Everything vendor-related the project needs for legitimate interoperability work (diagnostics, protocol mapping, driver installers for RP1210 reference) is already on disk.
 
 ## 2. Component inventory
 
@@ -35,7 +51,7 @@ For this document, "stock software" means the vendor toolchain the repo's resear
 | Allison TCM Reflash service | Allison | Calibration lookup by TCM serial, VIN, assembly number or transmission serial. Not an offline blob. | `FIRMWARE_RESEARCH.md` | Licensed service. |
 | RP1210 / RP1210C VCI drivers | TMC / adapter vendors | Windows DLL API that NavKal, DOC and similar tools use to talk to an adapter. | Referenced only through Allison's subscription requirement | Windows-centric. Not in repo. |
 | OEM calibration containers and signatures | Navistar, Allison | Signed packages, seed/key or authenticated programming. Allison Service Tip 1321 covers 6th-generation authentication. | `ProtocolSpec.md`, `FlashStudioSpec.md` | Formats undocumented here. The repo says not to guess them. |
-| "iScan" product | unknown | Unknown | Module names only | Unidentified. |
+| "iScan" product | n/a | Not a product — `i_scan` is only the owner's local folder name for this RE effort. The app is DieselCairn. | — | Resolved; naming cleanup only (see §5). |
 
 ## 3. Protocols
 
@@ -92,8 +108,7 @@ Each item names the outcome and what it depends on. P0 means do first.
 
 ### P0: Foundations
 
-1. **Identify the "iScan" stock product** and decide the reverse-engineering scope. Without this, "decompile stock software" has no input. Needs an answer from the owner (section 8).
-2. **Rename `iScan*` targets and modules to `DieselCairn*`** and update `Package.swift`, imports and tests. Mechanical and low risk. Run `swift build` and the test suite on a Mac afterward.
+1. **Rename `iScan*` targets and modules to `DieselCairn*`** and update `Package.swift`, imports and tests. Mechanical and low risk. Run `swift build` and the test suite on a Mac afterward.
 3. **Add a non-affiliation notice and vendor-name audit** (README, About screen, docs). List which strings are factual references and which are branding.
 4. **Add a private evidence area** (outside Git, with ignore rules) for any vendor installers, captures or Ghidra projects, and document hashes and sources in a manifest. This protects against committing licensed material, which `master_prompt.md` already forbids.
 
@@ -127,10 +142,10 @@ Each item names the outcome and what it depends on. P0 means do first.
 
 ## 8. Open questions for the owner
 
-1. **What is the "iScan" stock software?** A scan-tool app (which vendor and version)? A specific desktop application, an iOS app, an adapter firmware? Where do the binaries live? The Mac has `~/ghidra_projects` and `~/.ghidra_mcp` folders, but this session was not given access to them. If those hold the iScan analysis, grant folder access and I will fold the findings into this doc.
-2. Which **off-the-shelf scan tools or adapters** should DieselCairn work with first (make and model)? That decides the P2 transport work.
-3. Do you hold **licensed copies of NavKal or Allison DOC** that could be observed on a bench for P3 item 14?
-4. Is the **legal basis for reverse engineering** the stock "iScan" software settled (license terms, interoperability exemption)? The plan assumes DieselCairn will be clean-room in its own code and keep vendor material out of Git.
+1. Which **off-the-shelf scan tools or adapters** should DieselCairn work with first (make and model)? That decides the P2 transport work.
+2. You have licensed/installed copies of NavKal, Allison DOC, and NEXIQ eTechnician already in `i_scan/archive`. Can the x86_64 Windows VM and a NEXIQ adapter be set up so their RP1210 traffic can be captured on a bench, for protocol documentation (item 14)?
+3. **Scope check on the sixth-range/calibration work**: do you want the seed-key and TCM Reflash container RE in `archive/.work` to continue strictly as protocol documentation, or did you intend it to produce a write path? I've assumed documentation only and flagged why in §1 — tell me if that's wrong.
+4. The repo's convention is feature branches named `codex/<topic>`. Should the newer source files and tests that exist in `i_scan` but not yet in Git (J1939Discovery, J1939Transport, J1939DiagnosticCode, CandumpLogParser, DocumentLibraryIndexer, OEMPluginContracts, RangeIncreaseRequest, plus matching tests/fixtures) be pushed in a follow-up PR? They look like real progress that just hasn't been committed yet.
 5. The repo's convention is feature branches named `codex/<topic>`. This PR uses `claude/...`. Tell me if you want it renamed.
 
 ## 9. What this survey did not check
