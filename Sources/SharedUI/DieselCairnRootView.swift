@@ -586,7 +586,7 @@ private struct DashboardGauge: View {
         let turns = arcStart + (arcEnd - arcStart) * fraction
         // `rotationEffect(.degrees(90))` below rotates the whole arc (and thus this label math) by a quarter turn clockwise.
         let angle = (turns * 2 * .pi) + (.pi / 2)
-        let radius = (diameter / 2) + 16
+        let radius = (diameter / 2) + 20
         return CGSize(width: cos(angle) * radius, height: sin(angle) * radius)
     }
 
@@ -594,7 +594,7 @@ private struct DashboardGauge: View {
         SurfaceCard {
             SectionEyebrow(text: label)
             GeometryReader { proxy in
-                let diameter = min(proxy.size.width, proxy.size.height) - 36
+                let diameter = min(proxy.size.width, proxy.size.height) - 60
                 ZStack {
                     Circle()
                         .trim(from: arcStart, to: arcEnd)
@@ -619,7 +619,7 @@ private struct DashboardGauge: View {
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
             }
-            .frame(minHeight: 250)
+            .frame(minHeight: 280)
         }
     }
 }
@@ -651,7 +651,7 @@ private struct EngineTelemetryDiagram: View {
                     }
                     .frame(width: proxy.size.width, height: proxy.size.height)
                 }
-                .frame(height: 170)
+                .frame(height: 150)
             }
         }
     }
@@ -684,7 +684,7 @@ private struct EngineBlockGraphic: View {
                 Capsule().fill(DieselCairnBrand.success.opacity(0.65)).frame(width: width * 0.7, height: 5).offset(y: height * 0.34)
                 Image(systemName: "wind").foregroundStyle(DieselCairnBrand.accent).offset(x: -width * 0.42, y: -height * 0.17)
                 Image(systemName: "drop.fill").foregroundStyle(DieselCairnBrand.success).offset(x: width * 0.42, y: height * 0.15)
-                Text("ECM → EEC1 / EEC2 / ET1 / IM1").font(.caption2.monospaced()).foregroundStyle(DieselCairnBrand.muted).offset(y: height * 0.44)
+                Text("ECM → EEC1 / EEC2 / ET1 / IM1").font(.caption2.monospaced()).foregroundStyle(DieselCairnBrand.muted).offset(y: height * 0.48)
             }
         }
     }
