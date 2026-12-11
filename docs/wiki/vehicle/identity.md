@@ -8,8 +8,8 @@
 | Side badge / series | International RE300 | Owner observation |
 | School-bus model designation | PB305 | Owner correction; preserve alongside RE300 |
 | Engine | MaxxForce DT | Owner-provided; obtain engine serial/rating label |
-| Former fleet operator | Chandler Unified School District No. 80 | Owner-provided; bus rear photo shows fleet number |
-| Fleet number | 2119B | Owner-provided; visible on bus rear |
+| Former fleet operator | Kept out of public documentation | Owner-provided; too identifying to publish alongside other details here |
+| Fleet number | Kept out of public documentation | Owner-provided; too identifying to publish alongside other details here |
 | Engine-block mark | 18502 | Read from close-up near pulley; treated as a casting mark, not a unique engine serial |
 | Transmission | Allison 3000 Series 3000PTS; electronic push-button selector and LED display | Owner-reported model; confirm nameplate. Serial, TCM generation, calibration, installed gear hardware, and configured maximum range remain unknown |
 | VIN | Owner supplied; enter in the local app profile | Keep the VIN out of public documentation; decode suggestions must be user-confirmed |
