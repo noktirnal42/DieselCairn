@@ -54,3 +54,6 @@ site/
 !Sources/Assets/Assets.xcassets/AppIcon.appiconset/*.png
 !docs/**/*.pdf
 !output/pdf/*.pdf
+
+# Private, vehicle-specific reverse-engineering output — never publish
+Private/

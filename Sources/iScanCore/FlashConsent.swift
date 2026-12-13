@@ -29,10 +29,16 @@ public struct FlashConsentRecord: Codable, Equatable, Sendable {
         case notDefenseToOtherLaw = "Circumvention is not a defense to EPA/DOT or other applicable law."
         case emissionsLegality = "Each modification's emissions legality is confirmed before execution."
         case noFabricatedCalibration = "No fabricated or unsigned OEM calibration will be written."
+        case noToolTokenForgery = "No OEM tool license, tool token, or service-subscription credential will be forged; only vehicle-side seed/key access is performed."
+        case privateAlgorithmHandling = "Recovered seed/key algorithms and tables remain private to this repair and are not published, committed, or distributed."
+        case ownerAuthorizedVehicle = "I own this vehicle or am authorized by its owner to diagnose and repair it."
     }
 
+    /// Version 2 adds the security-access acknowledgments (no tool-token
+    /// forgery, private algorithm handling, owner authorization). Older records
+    /// decode but fail `isFullyAcknowledged` until the new items are confirmed.
     public init(
-        version: Int = 1,
+        version: Int = 2,
         consentGivenAt: Date = .now,
         exemption: String = "37 CFR 201.40(b)(13)",
         lawfulPurpose: LawfulPurpose,

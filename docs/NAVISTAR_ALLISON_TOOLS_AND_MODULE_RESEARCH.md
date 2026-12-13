@@ -22,6 +22,13 @@ For diagnostics, a useful app workflow is: connect and identify all responding m
 - Allison Genuine Parts guidance says the transmission serial should be available for parts ordering and directs users to identify the correct TCM. This supports an identity-first workflow; it does not yield a TCM part number from “3000PTS.”
 - A 2021 Allison service information letter describes a later 6th-generation control release for 1000/2000/3000/4000 families and new TCM, selector, speed sensor and security features. This is later than the reported 2009 bus and must not be used to infer its TCM generation.
 
+## Module access notes (owner's bus)
+
+- The 2007–2009 MaxxForce ECM factory diagnostic path carries an **8-byte customer/fleet password**, space-padded. The recovered plugin keeps that password as empty session state unless a password is configured, and represents "no password" as eight spaces. This is the vehicle's own credential, not a seed/key challenge: record and use the owner's password if one is set.
+- The same plugin also contains an **OEM service-tool license token** derived from the tool's own identifier and encrypted with built-in keys. That token authorizes the vendor's tool/subscription, not a vehicle function. It is out of scope for this project and is not implemented.
+- No vehicle seed/key challenge was found in the recovered MaxxForce ECM plugin. Try read-only diagnostic services first; do not assume an ECM security-access step is required.
+- The Allison 3000PTS path is separate: the recovered Allison routine implements seed/key levels 1 and 3. Confirm which level this 2009 Gen4 controller actually expects on the bench before sending a key.
+
 ## Vendor, supplier, and parts leads
 
 Aftermarket and salvage catalogs publicly associate several engine ECM labels with 2007–2010 MaxxForce DT applications, including SID 904 / 5WS40600-family descriptions and Navistar numbers such as 1883034C91. These are **search leads only**: catalogs can combine model years, engines, serial ranges, supersessions and core variants. They are not sufficient evidence to buy a controller or select a calibration. Require the bus VIN/build record plus the actual ECM label/serial and engine ESN; have the authorized service channel confirm interchange and programming requirements.
