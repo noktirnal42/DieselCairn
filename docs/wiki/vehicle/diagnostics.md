@@ -13,5 +13,5 @@ Each value and fault must include source, network, adapter identity, timestamp, 
 
 ## Always fail closed when
 
-Target identity is missing or mismatched; protocol/connector is uncertain; the data source is simulation/replay; power or transport is unstable; an operation is undocumented; signature/checksum verification fails; or recovery is unavailable. Do not bypass OEM authorization.
+Target identity is missing or mismatched; protocol/connector is uncertain; the data source is simulation/replay; power or transport is unstable; an operation is undocumented; signature/checksum verification fails; or recovery is unavailable. Bypassing module access controls for diagnosis, repair, or lawful modification is permitted under 37 CFR 201.40(b)(13) when it is a necessary step and is not for unauthorized access to other copyrighted works or for programs accessed through a separate subscription service; it is not a defense to EPA/DOT or other applicable law — confirm emissions legality before any engine tune or parameter change.
 

@@ -4,7 +4,7 @@ DieselCairn is an RE300 service workspace for diagnosing and repairing a **2009 
 
 ## Current app status
 
-The macOS and iOS app targets share a SwiftUI service workspace. It opens disconnected with no generated readings. A user may explicitly start an isolated multi-link bench simulation for J1939/CAN and J1587/J1708 testing. No source code in this version has a validated live RE300 adapter connection or executable ECM/TCM write path. Flash Studio currently imports an OEM package or raw image, fingerprints it, and builds an auditable project file; it does not claim that the file is compatible or flashable.
+The macOS and iOS app targets share a SwiftUI service workspace. It opens disconnected with no generated readings. A user may explicitly start an isolated multi-link bench simulation for J1939/CAN and J1587/J1708 testing. No source code in this version has a validated live RE300 adapter connection or executable ECM/TCM write path. Flash Studio currently imports an OEM package or raw image, fingerprints it, and builds an auditable project file; it does not claim that the file is compatible or flashable. Circumvention of module access controls for diagnosis, repair, or lawful modification of this lawfully acquired vehicle is permitted under 37 CFR 201.40(b)(13) when it is a necessary step and is not for unauthorized access to other copyrighted works or for programs accessed through a separate subscription service; it is not a defense to EPA/DOT or other applicable law — confirm emissions legality before any tune or parameter change.
 
 ## Start a session
 
@@ -32,11 +32,11 @@ The manifest is a **project record**, not executable instructions. It preserves 
 
 ## Pairing after a swap
 
-Use the vehicle record to preserve the before/after relationship for an engine, ECM, transmission, or TCM swap. Record donor and installed serials and calibration IDs, VIN, approval documentation, and all diagnostic reports. The live pairing wizard will only be enabled for a confirmed module family and a manufacturer-supported procedure. Do not use a generic write when module IDs or calibration compatibility are uncertain.
+Use the vehicle record to preserve the before/after relationship for an engine, ECM, transmission, or TCM swap. Record donor and installed serials and calibration IDs, VIN, approval documentation, and all diagnostic reports. The live pairing wizard will only be enabled for a confirmed module family and a supported procedure. Where bypassing module access controls is a necessary step for diagnosis, repair, or lawful modification, it is permitted under 37 CFR 201.40(b)(13) provided it is not for unauthorized access to other copyrighted works or for programs accessed through a separate subscription service; confirm each modification is lawful (including emissions legality) before executing. Do not use a generic write when module IDs or calibration compatibility are uncertain.
 
 ## Sixth range
 
-DieselCairn will first identify the installed transmission and TCM, capture the existing calibration, and collect the evidence required for a gear-range request. Some Allison units require additional internal hardware; higher maximum range requests can require OEM approval, specific N/V checks, tire-rating review, speed limiting, and other documentation. The app will guide the user through verified service requirements and the authorized programming workflow. It will not present a universal “unlock” action based only on a five-speed display.
+DieselCairn will first identify the installed transmission and TCM, capture the existing calibration, and collect the evidence required for a gear-range request. Some Allison units require additional internal hardware; higher maximum range requests can require OEM approval, specific N/V checks, tire-rating review, speed limiting, and other documentation. The app will guide the user through service requirements and the programming workflow. Where bypassing module access controls is a necessary step for diagnosis, repair, or lawful modification, it is permitted under 37 CFR 201.40(b)(13) provided it is not for unauthorized access to other copyrighted works or for programs accessed through a separate subscription service; confirm each modification is lawful (including emissions legality) before executing. It will not present a universal “unlock” action based only on a five-speed display.
 
 ## Adapter development status
 
@@ -46,7 +46,7 @@ The intended app architecture keeps three requested hardware routes under evalua
 - Arduino USB-CDC adapter with external CAN controller/transceiver
 - FT232H MPSSE host with external MCP2515/transceiver
 
-The iOS app requires a BLE gateway; USB-C device support is not assumed. All live paths remain unavailable until the separate CAN/J1939 and J1708/J1587 electrical designs, correct bus timing, receive-only behavior, driver/firmware, and RE300 interoperability are verified. Navistar IK2600282 documents J1708 for a Save Request step and J1939 for programming on relevant 2007-09 MaxxForce engines; confirm this applies to the actual engine/module in this bus. Exact connector wiring and adapter support remain to be verified. See `HardwareDesign.md`, `AdapterProtocol.md`, `ProtocolSpec.md`, and `docs/SIMULATOR.md`.
+The iOS app requires a BLE gateway; USB-C device support is not assumed. All live paths remain unavailable until the separate CAN/J1939 and J1708/J1587 electrical designs, correct bus timing, receive-only behavior, driver/firmware, and RE300 interoperability are verified. Navistar IK2600282 documents J1708 for a Save Request step and J1939 for programming on relevant 2007-09 MaxxForce engines; confirm this applies to the actual engine/module in this bus. Exact connector wiring and adapter support remain to be verified. See `HardwareDesign.md`, `AdapterProtocol.md`, `ProtocolSpec.md`, and `docs/SIMULATOR.md`. Circumvention of module access controls for diagnosis, repair, or lawful modification is permitted under 37 CFR 201.40(b)(13) when it is a necessary step and is not for unauthorized access to other copyrighted works or for programs accessed through a separate subscription service; confirm each modification is lawful (including emissions legality) before executing.
 
 ## Git and engineering records
 
@@ -61,6 +61,6 @@ When the implementation is ready, validate the app on this Mac and the user's ph
 - **VIN decode fails:** vPIC may be unavailable or have incomplete commercial-vehicle data; fill and verify fields manually.
 - **Unknown transmission:** capture the transmission nameplate and read TCM identity with supported service equipment.
 - **No live adapter:** current release supports the simulator only; adapter cards are engineering targets, not connected devices.
-- **Project cannot be flashed:** expected until an exact module/file/profile match and validated writer are available.
+- **Project cannot be flashed:** expected until an exact module/file/profile match and validated writer are available. Any live write must also confirm the modification is lawful (including emissions legality); circumvention for diagnosis, repair, or lawful modification is permitted under 37 CFR 201.40(b)(13) when it is a necessary step and is not for unauthorized access to other copyrighted works or for programs accessed through a separate subscription service.
 
 See `ProtocolSpec.md`, `HardwareDesign.md`, `AdapterProtocol.md`, and `FlashStudioSpec.md` for engineering requirements and evidence status.

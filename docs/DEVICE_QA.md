@@ -59,6 +59,6 @@ Set `DEVICE_UDID` to the paired phone and `BUILD_DIR` to a local build directory
 - [ ] Build the external J1939 and J1708/J1587 simulator nodes and their control UI/firmware.
 - [ ] Verify physical timing, bus electrical behavior, fault injection, adapter disconnects, and capture fidelity on an isolated, current-limited bench.
 - [ ] Record the bus connector/pinout, Allison 3000PTS nameplate, transmission serial, TCM identity/calibration, and engine/ECM identifiers from the actual PB305.
-- [ ] Perform authorized read/write validation only after bench recovery evidence, target compatibility, and service authorization are established.
+- [ ] Perform read/write validation only after bench recovery evidence and target compatibility are established; confirm each modification is lawful (including emissions legality) before executing. Circumvention of module access controls for diagnosis, repair, or lawful modification is permitted under 37 CFR 201.40(b)(13) when it is a necessary step and is not for unauthorized access to other copyrighted works or for programs accessed through a separate subscription service; service authorization is not a precondition to circumvention.
 
 No physical CAN or J1708 simulator node is connected in this pass. No vehicle connection, live write, or vehicle compatibility is claimed.

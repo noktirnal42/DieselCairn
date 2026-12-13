@@ -46,6 +46,10 @@ private enum JSONValue: Decodable {
 private final class DieselCairnMCPServer {
     private let simulator = DiagnosticSimulator()
     private var profile = VehicleProfile()
+    private let consentManager = FlashConsentManager()
+    private let connection = ConnectionManager()
+    private lazy var flashTransport = LiveFlashTransport(connection: connection, consentManager: consentManager)
+    private var activeWriteSessions: [UUID: FlashSessionHandle] = [:]
     private var parser = MCPFrameParser()
     private let writer = MCPStdout()
     private var timer: Timer?
@@ -219,7 +223,15 @@ private final class DieselCairnMCPServer {
             let module = a["module"]?.string ?? "unassigned"
             let filename = a["filename"]?.string ?? "source.bin"
             let notes = a["notes"]?.string ?? ""
-            let data = try FlashPackageBuilder.build(vehicle: profile, module: module, filename: filename, payload: payload, notes: notes)
+            let moduleIdentity = module.caseInsensitiveCompare("ECM") == .orderedSame || module.contains("ECM")
+                ? "\(profile.engineECMSerial)/\(profile.engineCalibrationID)"
+                : "\(profile.tcmSerial)/\(profile.transmissionCalibrationID)"
+            let consentRecord = consentManager.validConsent(
+                for: profile.vin,
+                vehicleModel: "\(profile.year) \(profile.make) \(profile.model)",
+                moduleTarget: module,
+                moduleIdentity: moduleIdentity)
+            let data = try FlashPackageBuilder.build(vehicle: profile, module: module, filename: filename, payload: payload, notes: notes, consentRecord: consentRecord)
             return String(decoding: data, as: UTF8.self)
         case "flash_validate_project":
             guard let raw = a["projectJSON"]?.string, let data = raw.data(using: .utf8),
@@ -232,7 +244,98 @@ private final class DieselCairnMCPServer {
             let valid = format == "DieselCairn Flash Project" && version == 1 && actual.caseInsensitiveCompare(expected) == .orderedSame
             return json(["validProject": valid, "format": format, "formatVersion": version, "payloadBytes": payload.count, "sha256Matches": actual.caseInsensitiveCompare(expected) == .orderedSame, "execution": "PROJECT_ONLY; this server has no live ECM/TCM write tool."])
         case "flash_write_capability":
-            return json(["available": false, "reason": "No authorized RE300 ECM/TCM programming transport, verified calibration, module identity, or recovery workflow is implemented. No live write command is exposed."])
+            let transportReady = flashTransport.status == .ready
+            let hasConsent = consentManager.loadConsent() != nil
+            let available = transportReady && hasConsent
+            let transportText: String
+            switch flashTransport.status {
+            case .ready: transportText = "ready"
+            case .consentRequired: transportText = "awaits consent"
+            case .identityRequired: transportText = "awaits module identity"
+            case .unavailable(let reason): transportText = "unavailable — \(reason)"
+            }
+            var reason = "No live RE300 ECM/TCM programming transport is bound to a connected, verified adapter. No live write command is exposed."
+            if !transportReady { reason = "Transport \(transportText)." }
+            if !hasConsent { reason = (reason.isEmpty ? "" : reason + " ") + "No 37 CFR 201.40(b)(13) consent is on file." }
+            return json(["available": available, "reason": reason, "exemption": "37 CFR 201.40(b)(13)", "transportStatus": transportText, "consentOnFile": hasConsent])
+        case "flash_record_consent":
+            guard let moduleTarget = a["moduleTarget"]?.string, !moduleTarget.isEmpty,
+                  let moduleIdentity = a["moduleIdentity"]?.string, !moduleIdentity.isEmpty,
+                  let operatorAck = a["operatorAcknowledged"]?.bool, operatorAck else {
+                throw MCPError.invalid("moduleTarget, moduleIdentity, and operatorAcknowledged=true are required.")
+            }
+            let purposeString = a["lawfulPurpose"]?.string ?? "Lawful modification"
+            guard let purpose = FlashConsentRecord.LawfulPurpose(rawValue: purposeString) else {
+                throw MCPError.invalid("lawfulPurpose must be Diagnosis, Repair, or Lawful modification.")
+            }
+            var acks: [FlashConsentRecord.Acknowledgment: Bool] = [:]
+            if let obj = a["acknowledgments"]?.object {
+                for (key, value) in obj {
+                    if let ack = FlashConsentRecord.Acknowledgment(rawValue: key), let b = value.bool {
+                        acks[ack] = b
+                    }
+                }
+            }
+            let record = FlashConsentRecord(
+                lawfulPurpose: purpose,
+                vehicleVIN: profile.vin,
+                vehicleModel: "\(profile.year) \(profile.make) \(profile.model)",
+                moduleTarget: moduleTarget,
+                moduleIdentity: moduleIdentity,
+                operatorAcknowledged: operatorAck,
+                acknowledgments: acks
+            )
+            try consentManager.saveConsent(record)
+            return json(["consented": true, "exemption": record.exemption, "moduleTarget": moduleTarget, "moduleIdentity": moduleIdentity, "vehicleVIN": profile.vin, "givenAt": ISO8601DateFormatter().string(from: record.consentGivenAt)])
+        case "flash_consent_status":
+            guard let moduleTarget = a["moduleTarget"]?.string, let moduleIdentity = a["moduleIdentity"]?.string else {
+                throw MCPError.invalid("moduleTarget and moduleIdentity are required.")
+            }
+            let record = consentManager.validConsent(
+                for: profile.vin,
+                vehicleModel: "\(profile.year) \(profile.make) \(profile.model)",
+                moduleTarget: moduleTarget,
+                moduleIdentity: moduleIdentity)
+            return json(["consented": record != nil, "exemption": "37 CFR 201.40(b)(13)", "moduleTarget": moduleTarget, "moduleIdentity": moduleIdentity, "vehicleVIN": profile.vin, "vehicleModel": "\(profile.year) \(profile.make) \(profile.model)"])
+        case "flash_prepare_write":
+            guard let moduleTarget = a["moduleTarget"]?.string, let moduleIdentity = a["moduleIdentity"]?.string else {
+                throw MCPError.invalid("moduleTarget and moduleIdentity are required.")
+            }
+            let oldCal = a["oldCalibrationID"]?.string ?? ""
+            let newCal = a["newCalibrationID"]?.string ?? ""
+            let notes = a["notes"]?.string ?? ""
+            let record = consentManager.validConsent(
+                for: profile.vin,
+                vehicleModel: "\(profile.year) \(profile.make) \(profile.model)",
+                moduleTarget: moduleTarget,
+                moduleIdentity: moduleIdentity)
+            guard record != nil else {
+                throw MCPError.invalid("No valid 37 CFR 201.40(b)(13) consent for this vehicle + module. Record consent first.")
+            }
+            do {
+                let handle = try flashTransport.beginWrite(moduleTarget: moduleTarget, moduleIdentity: moduleIdentity, vehicleVIN: profile.vin, vehicleModel: "\(profile.year) \(profile.make) \(profile.model)")
+                activeWriteSessions[handle.operationID] = handle
+                return json(["operationID": handle.operationID.uuidString, "startedAt": ISO8601DateFormatter().string(from: handle.startedAt), "moduleTarget": handle.moduleTarget, "moduleIdentity": handle.moduleIdentity, "vehicleVIN": handle.vehicleVIN, "status": "prepared"])
+            } catch {
+                throw MCPError.invalid(error.localizedDescription)
+            }
+        case "flash_execute_write":
+            guard let operationIDString = a["operationID"]?.string, let operationID = UUID(uuidString: operationIDString),
+                  let handle = activeWriteSessions[operationID] else {
+                throw MCPError.invalid("Unknown or expired write operationID. Prepare the write first.")
+            }
+            guard let base64 = a["payloadBase64"]?.string, let payload = Data(base64Encoded: base64), !payload.isEmpty else {
+                throw MCPError.invalid("payloadBase64 is required.")
+            }
+            let oldCal = a["oldCalibrationID"]?.string ?? ""
+            let newCal = a["newCalibrationID"]?.string ?? ""
+            let notes = a["notes"]?.string ?? ""
+            do {
+                let result = try flashTransport.executeWrite(handle: handle, payload: payload, oldCalibrationID: oldCal, newCalibrationID: newCal, notes: notes)
+                return json(["operationID": result.operationID.uuidString, "timestamp": ISO8601DateFormatter().string(from: result.timestamp), "verificationPassed": result.verificationPassed, "readbackIdentityMatch": result.readbackIdentityMatch, "payloadSHA256": result.payloadSHA256, "faultScan": result.faultScan])
+            } catch {
+                throw MCPError.invalid(error.localizedDescription)
+            }
         case "app_get_sections":
             return json(["sections": ["Overview", "Diagnostics", "Vehicle profile", "Flash Studio", "CAN / J1708 bench", "Virtual hardware", "Adapters"], "controlSurface": "DieselCairn domain MCP tools", "guiControl": false, "note": "The MCP server runs the same DieselCairn core simulator and profile logic; it does not remote-click a Mac or iPhone screen."])
         default: throw MCPError.invalid("Unknown DieselCairn tool: \(name)")
@@ -435,7 +538,32 @@ private final class DieselCairnMCPServer {
         tool("simulator_export_trace", "Return a JSON DieselCairn CAN Trace v1 fixture for the current virtual session."),
         tool("flash_build_project", "Build a non-executable, project-only flash manifest from a supplied base64 file. No ECU/TCM programming occurs.", ["module": ["type": "string"], "filename": ["type": "string"], "payloadBase64": ["type": "string"], "notes": ["type": "string"]], ["payloadBase64"]),
         tool("flash_validate_project", "Validate project format and payload SHA-256; this does not validate OEM calibration compatibility or write to a module.", ["projectJSON": ["type": "string"]], ["projectJSON"]),
-        tool("flash_write_capability", "Report whether live module programming is implemented and its required evidence."),
+        tool("flash_write_capability", "Report whether live module programming is available and the evidence required. Availability depends on recorded 37 CFR 201.40(b)(13) consent, a connected verified adapter, and observed module identity; no live write is fabricated without them."),
+        tool("flash_record_consent", "Record informed consent under 37 CFR 201.40(b)(13) for a live module write on this vehicle + module. Consent is vehicle- and module-specific.", [
+            "moduleTarget": ["type": "string", "description": "Engine ECM or Transmission TCM"],
+            "moduleIdentity": ["type": "string", "description": "Observed module serial / calibration ID"],
+            "lawfulPurpose": ["type": "string", "enum": ["Diagnosis", "Repair", "Lawful modification"]],
+            "acknowledgments": ["type": "object", "description": "Map of acknowledgment key to true"],
+            "operatorAcknowledged": ["type": "boolean"]
+        ], ["moduleTarget", "moduleIdentity", "operatorAcknowledged"]),
+        tool("flash_consent_status", "Return whether valid consent exists for this vehicle + module.", [
+            "moduleTarget": ["type": "string"],
+            "moduleIdentity": ["type": "string"]
+        ], ["moduleTarget", "moduleIdentity"]),
+        tool("flash_prepare_write", "Begin a consent-gated write session. No ECU/TCM bytes are transmitted until a verified transport/readback path is bound.", [
+            "moduleTarget": ["type": "string"],
+            "moduleIdentity": ["type": "string"],
+            "oldCalibrationID": ["type": "string"],
+            "newCalibrationID": ["type": "string"],
+            "notes": ["type": "string"]
+        ], ["moduleTarget", "moduleIdentity"]),
+        tool("flash_execute_write", "Attempt the programmed write with readback verify and fault scan. Fails until a verified transport and readback path are bound to this adapter.", [
+            "operationID": ["type": "string"],
+            "payloadBase64": ["type": "string"],
+            "oldCalibrationID": ["type": "string"],
+            "newCalibrationID": ["type": "string"],
+            "notes": ["type": "string"]
+        ], ["operationID", "payloadBase64"]),
     ]
 }
 

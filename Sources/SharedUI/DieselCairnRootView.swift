@@ -31,6 +31,8 @@ private enum AppPage: String, CaseIterable, Identifiable {
 public struct DieselCairnRootView: View {
     private let simulationTimer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     @StateObject private var connection = ConnectionManager()
+    @StateObject private var consentManager = FlashConsentManager()
+    @State private var flashTransport: LiveFlashTransport?
 #if os(iOS)
     @State private var navigationPath: [AppPage] = []
 #else
@@ -46,8 +48,8 @@ public struct DieselCairnRootView: View {
         Group {
 #if os(iOS)
         NavigationStack(path: $navigationPath) {
-            mobilePageContent(.overview)
-                .navigationDestination(for: AppPage.self) { mobilePageContent($0) }
+            mobilePageContent(.overview, transport: flashTransport)
+                .navigationDestination(for: AppPage.self) { mobilePageContent($0, transport: flashTransport) }
                 .background(DieselCairnBrand.ink.ignoresSafeArea())
         }
 #else
@@ -84,7 +86,7 @@ public struct DieselCairnRootView: View {
             }
             .navigationSplitViewColumnWidth(min: 210, ideal: 230)
         } detail: {
-            pageContent(selection ?? .overview)
+            pageContent(selection ?? .overview, transport: flashTransport)
         }
 #endif
         }
@@ -99,13 +101,16 @@ public struct DieselCairnRootView: View {
                 profile = restored
             }
             profileLoaded = true
+            if flashTransport == nil {
+                flashTransport = LiveFlashTransport(connection: connection, consentManager: consentManager)
+            }
         }
         .onChange(of: profile) { updated in persistProfile(updated) }
     }
 
 #if os(iOS)
-    private func mobilePageContent(_ currentPage: AppPage) -> some View {
-        pageContent(currentPage)
+    private func mobilePageContent(_ currentPage: AppPage, transport: LiveFlashTransport?) -> some View {
+        pageContent(currentPage, transport: transport)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -136,13 +141,13 @@ public struct DieselCairnRootView: View {
     }
 
     @ViewBuilder
-    private func pageContent(_ page: AppPage) -> some View {
+    private func pageContent(_ page: AppPage, transport: LiveFlashTransport?) -> some View {
         Group {
             switch page {
             case .overview: OverviewView(sim: connection.simulator, profile: profile)
             case .diagnostics: DiagnosticsView(sim: connection.simulator)
             case .vehicle: VehicleProfileView(profile: $profile)
-            case .flash: FlashStudioView(profile: profile)
+            case .flash: FlashStudioView(profile: profile, consentManager: consentManager, flashTransport: transport)
             case .bench: BenchSimulatorView(sim: connection.simulator)
             case .hardware: VirtualHardwareView(sim: connection.simulator)
             case .adapters:
@@ -915,6 +920,8 @@ private struct BenchMetric: View {
 
 private struct FlashStudioView: View {
     let profile: VehicleProfile
+    let consentManager: FlashConsentManager
+    let flashTransport: LiveFlashTransport?
     @State private var module = "Engine ECM"
     @State private var fileName = ""
     @State private var payload: Data?
@@ -924,6 +931,91 @@ private struct FlashStudioView: View {
     @State private var showingExporter = false
     @State private var packageDocument = FlashPackageDocument()
     @State private var packageError: String?
+    @State private var showingConsent = false
+    @State private var consentStatus = ""
+    @State private var liveWriteResult: String?
+
+    private var moduleTarget: String { module }
+    private var moduleIdentity: String {
+        module == "Engine ECM"
+            ? (profile.engineECMSerial.isEmpty ? "" : "\(profile.engineECMSerial)/\(profile.engineCalibrationID)")
+            : (profile.tcmSerial.isEmpty ? "" : "\(profile.tcmSerial)/\(profile.transmissionCalibrationID)")
+    }
+    private var vehicleModel: String { "\(profile.year) \(profile.make) \(profile.model)" }
+
+    private var consentCard: some View {
+        let valid = consentManager.validConsent(
+            for: profile.vin, vehicleModel: vehicleModel,
+            moduleTarget: moduleTarget, moduleIdentity: moduleIdentity)
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionEyebrow(text: "DMCA 1201 consent · 37 CFR 201.40(b)(13)")
+            if let valid {
+                Label("Consent recorded for \(moduleTarget) \(moduleIdentity).", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(DieselCairnBrand.success)
+                Text("Purpose: \(valid.lawfulPurpose.rawValue) · given \(ISO8601DateFormatter().string(from: valid.consentGivenAt))")
+                    .font(.caption).foregroundStyle(.white.opacity(0.6))
+                Button("Revoke consent") {
+                    do { try consentManager.clearConsent(); consentStatus = "Consent revoked." }
+                    catch { consentStatus = "Revoke failed: \(error.localizedDescription)" }
+                }
+                .buttonStyle(.bordered).tint(DieselCairnBrand.accent).controlSize(.small)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("No consent on file for this vehicle + module.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(DieselCairnBrand.accent)
+                    Text("Live module writes require informed consent under 37 CFR 201.40(b)(13) before any lock bypass or programming. Consent is vehicle- and module-specific.")
+                        .font(.caption).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true)
+                    Button("Record consent…") { showingConsent = true }
+                        .buttonStyle(.borderedProminent).tint(DieselCairnBrand.actionFill).controlSize(.small)
+                }
+            }
+            if !consentStatus.isEmpty {
+                Text(consentStatus).font(.caption2).foregroundStyle(.white.opacity(0.6)).padding(.top, 4)
+            }
+        }
+        .padding(12)
+        .background(DieselCairnBrand.panel.opacity(0.4))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var transportStatusText: String {
+        guard let transport = flashTransport else { return "not initialized" }
+        switch transport.status {
+        case .ready: return "ready"
+        case .consentRequired: return "consent required"
+        case .identityRequired: return "module identity required"
+        case .unavailable(let reason): return "unavailable — \(reason)"
+        }
+    }
+
+    private var liveWriteSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionEyebrow(text: "Live module write")
+            Text("Transport: \(transportStatusText)")
+                .font(.caption2).foregroundStyle(.white.opacity(0.55))
+            Button("Prepare live write") {
+                do {
+                    guard let transport = flashTransport else { throw FlashTransportError.transportUnavailable("Transport not initialized.") }
+                    _ = try transport.beginWrite(moduleTarget: moduleTarget, moduleIdentity: moduleIdentity, vehicleVIN: profile.vin, vehicleModel: vehicleModel)
+                    consentStatus = "Write session prepared. Calibration identity and verified readback are required before execution."
+                } catch {
+                    consentStatus = "\(error.localizedDescription)"
+                }
+            }
+            .buttonStyle(.borderedProminent).tint(DieselCairnBrand.actionFill)
+            .disabled(validConsentForCurrent == nil || transportStatusText != "ready" || moduleIdentity.isEmpty)
+            if let liveWriteResult { Text(liveWriteResult).font(.caption).foregroundStyle(.white.opacity(0.7)) }
+        }
+        .padding(12)
+        .background(DieselCairnBrand.panel.opacity(0.4))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var validConsentForCurrent: FlashConsentRecord? {
+        consentManager.validConsent(
+            for: profile.vin, vehicleModel: vehicleModel,
+            moduleTarget: moduleTarget, moduleIdentity: moduleIdentity)
+    }
 
     var body: some View {
         ScrollView {
@@ -939,6 +1031,7 @@ private struct FlashStudioView: View {
                     Text(module == "Engine ECM" ? "ECM ID: \(profile.engineECMSerial.isEmpty ? "not recorded" : profile.engineECMSerial)  ·  Cal: \(profile.engineCalibrationID.isEmpty ? "not recorded" : profile.engineCalibrationID)" : "TCM ID: \(profile.tcmSerial.isEmpty ? "not recorded" : profile.tcmSerial)  ·  Cal: \(profile.transmissionCalibrationID.isEmpty ? "not recorded" : profile.transmissionCalibrationID)")
                         .font(.caption).foregroundStyle(.white.opacity(0.55)).textSelection(.enabled)
                 }
+                consentCard
                 SurfaceCard {
                     SectionEyebrow(text: "Source image")
                     HStack {
@@ -957,6 +1050,7 @@ private struct FlashStudioView: View {
                     }
                     if let importError { Text(importError).font(.caption).foregroundStyle(DieselCairnBrand.accent) }
                 }
+                liveWriteSection
                 SurfaceCard {
                     SectionEyebrow(text: "Build project")
                     TextField("Operator notes, source, and intended service action", text: $notes, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder).padding(.top, 6)
@@ -967,12 +1061,21 @@ private struct FlashStudioView: View {
                 }
                 SurfaceCard {
                     Label("Project is not yet an executable flash program", systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(DieselCairnBrand.accent)
-                    Text("Live writes remain gated on confirmed ECM/TCM identity, a matching authorized calibration, documented module programming protocol, supported adapter firmware, recovery procedure, and validated bench/vehicle tests. A VIN alone cannot establish calibration compatibility.")
+                    Text("Live writes remain gated on confirmed ECM/TCM identity, a matching calibration, documented module programming protocol, supported adapter firmware, recovery procedure, and validated bench/vehicle tests. Where bypassing module access controls is a necessary step for diagnosis, repair, or lawful modification, it is permitted under 37 CFR 201.40(b)(13) provided it is not for unauthorized access to other copyrighted works or for programs accessed through a separate subscription service; confirm each modification is lawful (including emissions legality) before executing. A VIN alone cannot establish calibration compatibility.")
                         .font(.subheadline).foregroundStyle(.white.opacity(0.66)).padding(.top, 6)
                 }
             }.padding(26).frame(maxWidth: 900).frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Flash Studio")
+        .sheet(isPresented: $showingConsent) {
+            FlashConsentView(
+                consentManager: consentManager,
+                vehicleVIN: profile.vin,
+                vehicleModel: vehicleModel,
+                moduleTarget: moduleTarget,
+                moduleIdentity: moduleIdentity
+            )
+        }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
             do {
                 guard let url = try result.get().first else { return }
@@ -993,7 +1096,9 @@ private struct FlashStudioView: View {
     private func buildPackage() {
         guard let payload else { return }
         do {
-            packageDocument = FlashPackageDocument(data: try FlashPackageBuilder.build(vehicle: profile, module: module, filename: fileName, payload: payload, notes: notes))
+            packageDocument = FlashPackageDocument(data: try FlashPackageBuilder.build(
+                vehicle: profile, module: module, filename: fileName, payload: payload, notes: notes,
+                consentRecord: validConsentForCurrent))
             packageError = nil
             showingExporter = true
         } catch { packageError = error.localizedDescription }

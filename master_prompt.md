@@ -18,7 +18,7 @@ The app includes a multi-link bench simulator for J1939 over classic CAN and J15
 - **Now:** one vehicle configuration: this 2009 International RE300 / PB305 school bus, MaxxForce DT, and an owner-reported Allison 3000 Series 3000PTS transmission. Preserve RE300 as the badge/series name and PB305 as the school-bus model number. Verify the transmission nameplate and collect the actual VIN plus exact engine, ECM, and TCM identity before selecting target profiles.
 - **Later roadmap only:** other International/IC Bus makes, models, and years; standard passenger-vehicle OBD-II; other trucks and fleet vehicles; boats, aircraft, and other craft. Do not imply this release supports them.
 - Maintain three requested adapter paths: STM32 + CAN controller, Arduino USB-CDC + CAN controller, and FT232H MPSSE + CAN controller. iOS requires a BLE gateway. “Compatible architecture” is not a claim of vehicle or hardware validation.
-- Support authorized diagnostics and calibration work. Preserve official authentication and OEM/Allison approval workflows. Never bypass module security or fabricate signed calibrations.
+- Support diagnosis, repair, and lawful modification of the user's lawfully acquired vehicle. Per 37 CFR 201.40(b)(13), circumvention of module access controls may be a necessary step for the diagnosis, repair, or lawful modification of a vehicle function and is not itself prohibited by the DMCA access-control provision, provided the circumvention is not for unauthorized access to other copyrighted works and the programs are not accessed through a separate subscription service. Preserve official authentication and OEM/Allison approval workflows where available; do not fabricate or distribute signed OEM calibrations. Circumvention is not a defense to EPA/DOT or other applicable law — confirm emissions legality before any engine tune or parameter change.
 
 ## Source-truth rules
 
@@ -26,7 +26,7 @@ The app includes a multi-link bench simulator for J1939 over classic CAN and J15
 2. A PGN/SPN in a standard J1939 data dictionary does not prove a particular RE300 module broadcasts or supports it.
 3. A VIN decoder provides basic vehicle facts, not installed ECM/TCM identity, calibration compatibility, six-speed hardware, or authorization.
 4. The owner reports an Allison 3000 Series 3000PTS. Verify that identification against the transmission nameplate; the push-button selector/display alone does not establish TCM generation, installed gear hardware, calibration, or sixth-range eligibility.
-5. Any live write requires verified module and file identity, matching protocol profile, backup/recovery method, stable power, interruption behavior, completion verification, and evidence log. Unknown targets fail closed.
+5. Any live write requires verified module and file identity, matching protocol profile, backup/recovery method, stable power, interruption behavior, completion verification, and evidence log. Unknown targets fail closed. Confirm each modification is lawful (including emissions legality) before executing; 37 CFR 201.40(b)(13) permits circumvention for diagnosis, repair, or lawful modification but is not a defense to EPA/DOT or other law.
 6. Never use simulation data to populate live vehicle records or imply a vehicle test passed.
 
 ## Product design
@@ -59,15 +59,15 @@ The app includes a multi-link bench simulator for J1939 over classic CAN and J15
 - Test a second path before claiming multi-adapter compatibility. Keep adapter interfaces shared across paths.
 
 ### Phase 3 — Flash Studio and authorized service procedures
-- Document supported OEM file containers, raw image structure, checksums/signatures, calibration IDs, address maps, exact programming protocol, security/authentication handoff, and recovery.
+- Document supported OEM file containers, raw image structure, checksums/signatures, calibration IDs, address maps, exact programming protocol, security/authentication handoff, module access-control bypass where required for diagnosis/repair/lawful modification, and recovery.
 - Build immutable import/compare/validation packages; bind each project to VIN and observed module identity. Add ECM/TCM swap-pairing checklist and supported procedure.
 - Implement a flash simulator with recorded power-loss, timeout, mismatch, and recovery scenarios.
-- Enable live programming only for a supported exact target profile after bench and vehicle validation.
+- Enable live programming only for a supported exact target profile after bench and vehicle validation, and only where the modification is lawful (including emissions legality) under applicable law.
 
 ### Phase 4 — Allison sixth-range assessment
 - Read Allison series/model, transmission serial, TCM generation/serial and calibration, ratio/configuration, and vehicle/tire information.
 - Track OEM approval and Allison calibration request evidence. Check hardware and ratio requirements before any plan is buildable.
-- Only then implement the authorized reprogram/recovery path. Log old/new calibration and verify shift-range operation by a qualified validation protocol.
+- Only then implement the reprogram/recovery path. Log old/new calibration and verify shift-range operation by a qualified validation protocol. Confirm the range increase is lawful (including emissions legality) and supported by OEM/Allison approval where required.
 
 ### Phase 5 — Release readiness
 - Run CI/build checks, protocol fixtures, simulator and adapter emulation where available, HIL bench checks, and physical MacBook/iPhone visual and functional QA.
@@ -88,5 +88,5 @@ The app includes a multi-link bench simulator for J1939 over classic CAN and J15
 - ECM and TCM identities remain separate, with saved reports and provenance.
 - Unsupported or mismatched file/target pairs are blocked with a useful explanation.
 - The simulator can drive the same decoder and protocol boundary used by supported adapters and produce exportable trace fixtures.
-- A real vehicle write is not reported successful without a post-write identity read, fault scan, operation log, and documented validation evidence.
+- A real vehicle write is not reported successful without a post-write identity read, fault scan, operation log, and documented validation evidence. Confirm the modification's lawfulness (including emissions legality) before and after the write.
 - Physical MacBook and physical iPhone QA is completed and recorded.

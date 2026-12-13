@@ -12,5 +12,5 @@ The simulator may use explicitly synthetic packages to verify screens and state 
 
 ## Live-write gates
 
-Exact target profile and module identity; legitimate authorized OEM/Allison procedure; supported interface and firmware; verified package/signature and compatibility; stable power; original backup where supported; interruption/recovery plan; explicit confirmation; readback/post-program identity and DTC rescan. Unknown target fails closed. No security bypass.
+Exact target profile and module identity; supported interface and firmware; verified package/signature and compatibility; stable power; original backup where supported; interruption/recovery plan; explicit confirmation; readback/post-program identity and DTC rescan; documented lawful purpose (diagnosis, repair, or lawful modification per 37 CFR 201.40(b)(13)) where module access controls must be circumvented. Unknown target fails closed. Circumvention is not for unauthorized access to other copyrighted works, not for programs accessed through a separate subscription service, and is not a defense to EPA/DOT or other applicable law — confirm emissions legality before any tune or parameter change.
 

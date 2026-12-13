@@ -28,5 +28,5 @@ sequenceDiagram
 
 ## Boundaries
 
-This is an application sequence test, not an ECM/TCM emulator or NavKal/Allison DOC replacement. Do not reverse engineer authentication or bypass licensing. Live programming remains unavailable until exact target, authorized software/interface, package format, recovery, bench/HIL and service evidence are complete.
+This is an application sequence test, not an ECM/TCM emulator or NavKal/Allison DOC replacement. Do not copy proprietary authentication or traffic. Circumvention of module access controls for diagnosis, repair, or lawful modification of this lawfully acquired vehicle is permitted under 37 CFR 201.40(b)(13) when it is a necessary step and is not for unauthorized access to other copyrighted works or for programs accessed through a separate subscription service. Live programming remains unavailable until exact target, package format, recovery, bench/HIL and service evidence are complete, and only where the modification is lawful (including emissions legality).
 
