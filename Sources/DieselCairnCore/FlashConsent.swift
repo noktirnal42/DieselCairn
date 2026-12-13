@@ -29,10 +29,16 @@ public struct FlashConsentRecord: Codable, Equatable, Sendable {
         case notDefenseToOtherLaw = "Circumvention is not a defense to EPA/DOT or other applicable law."
         case emissionsLegality = "Each modification's emissions legality is confirmed before execution."
         case noFabricatedCalibration = "No fabricated or unsigned OEM calibration will be written."
+        case noToolTokenForgery = "No OEM tool license, tool token, or service-subscription credential will be forged; only vehicle-side seed/key access is performed."
+        case privateAlgorithmHandling = "Recovered seed/key algorithms and tables remain private to this repair and are not published, committed, or distributed."
+        case ownerAuthorizedVehicle = "I own this vehicle or am authorized by its owner to diagnose and repair it."
     }
 
+    /// Version 2 adds the security-access acknowledgments (no tool-token
+    /// forgery, private algorithm handling, owner authorization). Older records
+    /// decode but fail `isFullyAcknowledged` until the new items are confirmed.
     public init(
-        version: Int = 1,
+        version: Int = 2,
         consentGivenAt: Date = .now,
         exemption: String = "37 CFR 201.40(b)(13)",
         lawfulPurpose: LawfulPurpose,
@@ -56,8 +62,10 @@ public struct FlashConsentRecord: Codable, Equatable, Sendable {
     }
 
     /// All required acknowledgments must be true and the operator must have acknowledged.
+    /// Version 2 records carry the three security-access acknowledgments; version 1
+    /// records only pass once those items are confirmed and re-saved.
     public var isFullyAcknowledged: Bool {
-        version == 1 && exemption == "37 CFR 201.40(b)(13)" &&
+        [1, 2].contains(version) && exemption == "37 CFR 201.40(b)(13)" &&
             [vehicleVIN, vehicleModel, moduleTarget].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
             moduleIdentity.components(separatedBy: "/").count == 2 &&
             moduleIdentity.components(separatedBy: "/").allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&

@@ -22,5 +22,5 @@
 
 ## Local source-of-truth files
 
-Codebase source-of-truth files: `ProtocolSpec.md`, `HardwareDesign.md`, `AdapterProtocol.md`, `docs/SIMULATOR.md`, `docs/HARDWARE_BUILD_AND_BUY_GUIDE.md`, and `docs/DEVICE_QA.md`. When these differ from a generic reference, target-specific evidence must decide; preserve uncertainty in the UI and report.
+Codebase source-of-truth files: `ProtocolSpec.md`, `HardwareDesign.md`, `AdapterProtocol.md`, `docs/SIMULATOR.md`, `docs/HARDWARE_BUILD_AND_BUY_GUIDE.md`, `docs/VEHICLE_SECURITY_ACCESS.md`, `docs/AT_THE_BUS_CHECKLIST.md`, and `docs/DEVICE_QA.md`. When these differ from a generic reference, target-specific evidence must decide; preserve uncertainty in the UI and report.
 

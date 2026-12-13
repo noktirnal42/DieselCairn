@@ -79,9 +79,9 @@ public struct ISOTPReceiver: Sendable {
         let pciType = (bytes[0] & 0xF0) >> 4
         switch pciType {
         case 0x0: // Single frame
-            let length = Int(bytes[0] & 0x0F)
+            let length = min(Int(bytes[0] & 0x0F), 7)
             state = .idle
-            return (.completed(payload: Array(bytes[1...min(length, 7)])), nil)
+            return (.completed(payload: Array(bytes[1..<(1 + length)])), nil)
         case 0x1: // First frame
             let length12 = (Int(bytes[0] & 0x0F) << 8) | Int(bytes[1])
             guard length12 != 0 else { throw ISOTPError.unsupportedEscapeSequence }
@@ -138,6 +138,9 @@ public struct ISOTPSender: Sendable {
     }
 
     private var pending: Pending?
+
+    /// True while consecutive frames are still queued for transmission.
+    public var hasPending: Bool { pending != nil }
 
     public init() {}
 
@@ -232,3 +235,66 @@ public enum UDSResponse: Equatable, Sendable {
 public let udsTesterPresentSuppressResponse: [UInt8] = [0x3E, 0x80]
 public let udsDefaultResponseTimeoutMillis: Int = 1_000
 public let udsTesterPresentIntervalMillis: Int = 2_000
+
+/// Adapts a pair of raw 8-byte CAN frame send/receive closures to a
+/// `UDSMessageChannel`, handling ISO-TP segmentation and flow control in both
+/// directions. The closures come from the adapter layer, so this type stays
+/// independent of any particular interface hardware.
+public struct ISOTPExchangeChannel: UDSMessageChannel {
+    public typealias SendFrame = @Sendable ([UInt8]) async throws -> Void
+    public typealias ReceiveFrame = @Sendable (TimeInterval) async throws -> [UInt8]
+
+    private let sendFrame: SendFrame
+    private let receiveFrame: ReceiveFrame
+
+    public init(sendFrame: @escaping SendFrame, receiveFrame: @escaping ReceiveFrame) {
+        self.sendFrame = sendFrame
+        self.receiveFrame = receiveFrame
+    }
+
+    public func exchange(_ request: [UInt8], timeout: TimeInterval) async throws -> [UInt8] {
+        var sender = ISOTPSender()
+        try await sendFrame(try sender.start(payload: request))
+        while sender.hasPending {
+            let fcFrame = try await receiveFrame(timeout)
+            guard fcFrame.count == 8, (fcFrame[0] & 0xF0) == 0x30 else {
+                throw UDSChannelError.frameRejected(
+                    "expected an ISO-TP flow-control frame, got \(hex(fcFrame))")
+            }
+            let status = ISOTPFlowControl.Status(rawValue: fcFrame[0] & 0x0F) ?? .overflow
+            let flowControl = ISOTPFlowControl(
+                status: status,
+                blockSize: fcFrame[1],
+                separationTimeMillis: fcFrame[2])
+            let frames = try sender.resume(flowControl: flowControl)
+            for frame in frames {
+                try await sendFrame(frame)
+                if flowControl.separationTimeMillis > 0 {
+                    // 0xF1–0xF9 encode sub-millisecond gaps; treating them as
+                    // 1 ms is conservative and keeps ordering intact.
+                    let nanoseconds = UInt64(min(flowControl.separationTimeMillis, 0x7F)) * 1_000_000
+                    try await Task.sleep(nanoseconds: nanoseconds)
+                }
+            }
+        }
+        return try await receiveMessage(timeout: timeout)
+    }
+
+    private func receiveMessage(timeout: TimeInterval) async throws -> [UInt8] {
+        var receiver = ISOTPReceiver()
+        while true {
+            let frame = try await receiveFrame(timeout)
+            let (event, flowControl) = try receiver.consume(frame)
+            if let flowControl {
+                try await sendFrame(flowControl.bytes)
+            }
+            if case .completed(let payload) = event {
+                return payload
+            }
+        }
+    }
+
+    private func hex(_ bytes: [UInt8]) -> String {
+        bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+    }
+}

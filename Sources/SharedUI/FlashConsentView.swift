@@ -97,7 +97,7 @@ struct FlashConsentView: View {
                 }
             }
             .pickerStyle(.segmented)
-            Text("The circumvention must be a necessary step for diagnosis, repair, or lawful modification — not for unauthorized access to other copyrighted works, and not for programs accessed through a separate subscription service.")
+            Text("The circumvention must be a necessary step for diagnosis, repair, or lawful modification — not for unauthorized access to other copyrighted works, and not for programs accessed through a separate subscription service. Vehicle-side seed/key access is in scope; forging an OEM tool license, tool token, or subscription credential is not.")
                 .font(.footnote).foregroundStyle(.white.opacity(0.7)).padding(.top, 4)
         }
         .padding(14)
@@ -112,7 +112,7 @@ struct FlashConsentView: View {
                 Toggle(ack.rawValue, isOn: binding(for: ack))
                     .toggleStyle(.switch)
             }
-            Text("Circumvention is not a defense to EPA/DOT or other applicable law. Confirm each modification's emissions legality before execution. No fabricated or unsigned OEM calibration will be written.")
+            Text("Circumvention is not a defense to EPA/DOT or other applicable law. Confirm each modification's emissions legality before execution. No fabricated or unsigned OEM calibration will be written. Recovered seed/key algorithms stay in the private, gitignored provider and are never published or distributed.")
                 .font(.footnote).foregroundStyle(.white.opacity(0.7)).padding(.top, 4)
         }
         .padding(14)

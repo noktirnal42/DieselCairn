@@ -21,3 +21,5 @@ Keep credentials, licensed binaries, vehicle dumps and exported projects outside
 ## DieselCairn implementation
 
 Diagnosis, repair and lawful calibration work are design goals. Flash Studio supports offline projects, a single local acknowledgment scoped to a vehicle and module, and memory-only simulation. No acknowledgment unlocks a controller. A live implementation still needs independent target identification, validated package compatibility and authenticity, a supported programmer, stable power, backup, tested recovery, explicit confirmation, post-write verification and a fault scan.
+
+Vehicle-side access controls — a module's ISO 14229 `0x27` seed/key challenge or an owner-supplied vehicle password — are the exemption's subject matter. Forging an OEM service-tool license, tool token or subscription credential is not: those authorize the vendor's software, and the separate-subscription-service exclusion applies. The application implements vehicle seed/key access and owner-supplied vehicle passwords only, and never tool-token forgery. Vehicle-specific recovered transforms stay outside source control.

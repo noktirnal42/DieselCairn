@@ -11,6 +11,13 @@ final class ISOTPTransportTests: XCTestCase {
         XCTAssertNil(fc)
     }
 
+    func testZeroLengthSingleFrameIsNotACrash() throws {
+        var receiver = ISOTPReceiver()
+        let (event, fc) = try receiver.consume([0x00, 0, 0, 0, 0, 0, 0, 0])
+        XCTAssertEqual(event, .completed(payload: []))
+        XCTAssertNil(fc)
+    }
+
     func testFirstFrameRequestsContinueToSendThenReassemblesConsecutiveFrames() throws {
         var receiver = ISOTPReceiver(blockSize: 0, separationTimeMillis: 10)
         // Total length 16: FF carries 6 bytes, CF1 carries 7, CF2 carries the remaining 3.

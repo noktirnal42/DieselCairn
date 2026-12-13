@@ -64,3 +64,6 @@ site/
 DieselCairn-FlashProject*.json
 dieselcairn.flash_consent.json
 DieselCairn-NavKal-*.json
+
+# Private, vehicle-specific reverse-engineering output — never publish
+Private/
