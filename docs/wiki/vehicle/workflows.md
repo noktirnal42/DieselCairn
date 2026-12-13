@@ -16,7 +16,15 @@ Capture old and replacement module identities, engine/transmission serials, VIN,
 
 Record the Allison series/model and serial; TCM generation/part number/calibration; current and requested maximum range; ratios; tire size/speed rating; vehicle acknowledgement and OEM approval. Determine hardware/ratio eligibility using the applicable Allison service information. Do not infer six-speed capability from a push-button selector or simulated sixth-range value. A generic “unlock sixth” toggle is not an acceptable procedure.
 
-## D. Navistar programming workflow study
+## D. Security access (vehicle-side)
+
+Where a module's ISO 14229 `0x27` seed/key challenge must be satisfied for diagnosis or repair of this lawfully acquired vehicle, use the consent-gated client described in [VEHICLE_SECURITY_ACCESS.md](../../VEHICLE_SECURITY_ACCESS.md). Read-only diagnostics come first; security access is used only when a needed service demands it. Vehicle-specific seed/key transforms stay in the gitignored `Private/` package and are never committed, published, or used on another vehicle. OEM tool-license tokens and emissions controls are out of scope.
+
+## E. Field visit procedure
+
+The step-by-step capture-only visit plan — arrival photography, read-only diagnostics, ECM customer-password handling, and TCM security-level determination — lives in [AT_THE_BUS_CHECKLIST.md](../../AT_THE_BUS_CHECKLIST.md). One goal per phase; stop at any gate that fails; never iterate keys against a live module.
+
+## F. Navistar programming workflow study
 
 Navistar bulletin IK2600282 says NavKal uses J1708 for Save Request and J1939 for Program for applicable 2007–09 MaxxForce engines. Confirm the actual engine variant and bulletin applicability. Use the simulated two-link workflow to test application state ordering and failure recovery only. Do not send a live request or program event without licensed procedure, exact target identity, stable power, approved interface, recovery method and an explicit project authorization gate.
 
