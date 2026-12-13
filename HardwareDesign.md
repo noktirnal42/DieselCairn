@@ -10,7 +10,7 @@ Three adapter paths remain in the project plan because the owner wants to be abl
 
 `Mac/iPhone app ⇄ adapter transport ⇄ CAN (J1939) and, where the authorized Navistar procedure requires it, J1708 link ⇄ protected/isolated vehicle data links`
 
-App protocol logic must not depend on a specific board. Hardware identity and capabilities are reported at connection time. Firmware starts in listen-only mode; transmit requires explicit arming and a supported target procedure. Vehicle programming is a separate capability from ordinary CAN transport.
+App protocol logic must not depend on a specific board. Hardware identity and capabilities are reported at connection time. Firmware starts in listen-only mode; transmit requires explicit arming and a supported target procedure. Vehicle programming is a separate capability from ordinary CAN transport. See the [vehicle software exemption and its limits](docs/COMPLIANCE_DMCA_1201.md).
 
 ## Path A — STM32 + external CAN controller
 

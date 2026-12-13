@@ -46,7 +46,7 @@ This is a documentation and referral workflow, not a DIY programming procedure:
 6. **Get a written work order and rollback plan.** It should name the target calibration/CIN, preserve the as-found report, say how original configuration can be restored, explain what happens if programming fails, and list any parts/core charges and warranty limits.
 7. **After authorized service, verify without assuming success.** Read back the calibration identity and maximum range; inspect for DTCs; conduct the shop's controlled road test with suitable instrumentation; verify shifts, engine/transmission speed behavior, speed indication, and operating-temperature behavior. Keep the old and new reports with the vehicle record.
 
-No source located in this research establishes a repeatable, safe programming recipe for DieselCairn to perform a gear-range increase on this PB305. We should support inventory, report capture, guided intake, compatibility checks, and referral first. Do not add a raw “set gear count” write command based on forum instructions.
+No source located in this research establishes a repeatable, safe programming recipe for DieselCairn to perform a gear-range increase on this PB305. We should support inventory, report capture, guided intake, compatibility checks, and referral first. Do not add a raw “set gear count” write command based on forum instructions. See the [vehicle software exemption and its limits](COMPLIANCE_DMCA_1201.md).
 
 ## Conversion-community takeaways for DieselCairn
 

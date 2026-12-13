@@ -13,5 +13,5 @@ Each value and fault must include source, network, adapter identity, timestamp, 
 
 ## Always fail closed when
 
-Target identity is missing or mismatched; protocol/connector is uncertain; the data source is simulation/replay; power or transport is unstable; an operation is undocumented; signature/checksum verification fails; or recovery is unavailable. Do not bypass OEM authorization.
+Target identity is missing or mismatched; protocol/connector is uncertain; the data source is simulation/replay; power or transport is unstable; an operation is undocumented; signature/checksum verification fails; or recovery is unavailable. See the [vehicle software exemption and its limits](https://www.law.cornell.edu/cfr/text/37/201.40#b_13).
 

@@ -16,7 +16,7 @@ A macOS/iOS service workspace for the **2009 International RE300 / PB305 with Ma
 
 ## What is still under engineering validation
 
-The software simulator is not an ECM/TCM firmware emulator, electrical CAN simulator, physical adapter emulator, or evidence of vehicle compatibility. The live RE300 adapter paths, ECM/TCM diagnostic transactions, supported fault clearing, ECM/TCM pairing procedures, OEM calibration parsing, and vehicle flash execution are not yet validated. Flash Studio's JSON is a project record, **not an executable flash program**. The first release must verify the actual Allison series, TCM generation/serial/calibration, engine ECM identity, bus wiring/bit rate, and authorized file/workflow before enabling live writes.
+The software simulator is not an ECM/TCM firmware emulator, electrical CAN simulator, physical adapter emulator, or evidence of vehicle compatibility. The live RE300 adapter paths, ECM/TCM diagnostic transactions, supported fault clearing, ECM/TCM pairing procedures, OEM calibration parsing, and vehicle flash execution are not yet validated. Flash Studio's JSON is a project record, **not an executable flash program**. See the [vehicle software exemption and its limits](docs/COMPLIANCE_DMCA_1201.md). The first release must verify the actual Allison series, TCM generation/serial/calibration, engine ECM identity, bus wiring/bit rate, and lawful, supported file/workflow before enabling live writes.
 
 ## Build the apps
 

@@ -28,5 +28,5 @@ sequenceDiagram
 
 ## Boundaries
 
-This is an application sequence test, not an ECM/TCM emulator or NavKal/Allison DOC replacement. Do not reverse engineer authentication or bypass licensing. Live programming remains unavailable until exact target, authorized software/interface, package format, recovery, bench/HIL and service evidence are complete.
+This is an application sequence test, not an ECM/TCM emulator or NavKal/Allison DOC replacement. Do not copy proprietary authentication or traffic. See the [vehicle software exemption and its limits](https://www.law.cornell.edu/cfr/text/37/201.40#b_13). Live programming remains unavailable until exact target, package format, recovery, bench/HIL and service evidence are complete, and only where the modification is lawful (including emissions legality).
 

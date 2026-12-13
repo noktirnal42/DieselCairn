@@ -51,7 +51,7 @@ The Leonardo sketch currently bridges classic CAN only. J1708 firmware, complete
 
 ## Test boundaries
 
-No actual ECM/TCM software emulator, proprietary Navistar/Allison calibration file, seed/key method, or target-specific flash implementation is included unless a lawful, authorized, target-specific source is documented and compatible fixtures are obtained. Synthetic readings remain synthetic. A software loopback passing is not hardware-in-the-loop QA. A physical simulator passing is not proof of vehicle compatibility.
+No actual ECM/TCM software emulator, proprietary Navistar/Allison calibration file, or target-specific flash implementation is included unless a target-specific source is documented and compatible fixtures are obtained. See the [vehicle software exemption and its limits](COMPLIANCE_DMCA_1201.md). Synthetic readings remain synthetic. A software loopback passing is not hardware-in-the-loop QA. A physical simulator passing is not proof of vehicle compatibility.
 
 ## References
 

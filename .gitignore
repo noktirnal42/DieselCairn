@@ -58,3 +58,8 @@ site/
 # Vendor software, manuals, licensed data (never commit)
 /archive/*
 !/archive/README.md
+
+# Local vehicle data and programming material
+/private-flash/
+DieselCairn-FlashProject*.json
+dieselcairn.flash_consent.json

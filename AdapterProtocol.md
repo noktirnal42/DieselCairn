@@ -12,7 +12,7 @@ Each event must carry a `network` enum (`j1939CAN`, `j1587J1708`), direction, so
 - J1587 event: raw bytes including MID and checksum (`2...21` bytes for this profile), checksum/framing validity, 9,600-baud timing, idle interval, priority class, retry/collision status, and optional parsed PID records.
 - Physical adapter capabilities advertise the links independently. A dual-link profile requires two separately protected transceiver channels and cannot imply one shared wire pair.
 - Start physical operation listen-only. J1708 transmission requires adapter-side 10-bit-time idle qualification, priority delay, echo comparison/collision detection, and bounded retry. Host scheduling alone is not a timing guarantee.
-- OEM programming commands are not general-purpose frame transmit. They require a separate target workflow and reviewed approval; generic simulator/MCP tools cannot authorize them.
+- OEM programming commands are not general-purpose frame transmit. They require a separate target workflow; generic simulator/MCP tools cannot authorize a live vehicle write. See the [vehicle software exemption and its limits](docs/COMPLIANCE_DMCA_1201.md).
 
 ## Frame record
 
@@ -38,7 +38,7 @@ Message types currently defined: HELLO, CAPABILITIES, SET_MODE, CAN_RX, CAN_TX, 
 - `BUS_STATUS` payload: CAN initialization status and transmit-armed state.
 - `CAPABILITIES` payload: family byte, mode byte, TX-armed byte, flags byte, 16-bit CAN feature flags, and 32-bit nominal bitrate in big-endian order (10 bytes total).
 
-Firmware starts in LISTEN_ONLY and will not accept CAN_TX until the local hardware interlock is present. It does not implement ECM/TCM programming.
+Firmware starts in LISTEN_ONLY and will not accept CAN_TX until the local hardware interlock is present. It does not implement ECM/TCM programming in this release. See the [vehicle software exemption and its limits](docs/COMPLIANCE_DMCA_1201.md).
 
 BLE uses the same logical message model over a documented GATT characteristic service, with fragmentation/reassembly, MTU negotiation, notification back-pressure, pairing/authentication, and disconnect recovery. It is not interchangeable with the USB serial transport.
 

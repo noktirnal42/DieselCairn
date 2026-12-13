@@ -46,6 +46,8 @@ private enum JSONValue: Decodable {
 private final class DieselCairnMCPServer {
     private let simulator = DiagnosticSimulator()
     private var profile = VehicleProfile()
+    private let consentManager = FlashConsentManager()
+    private var flashBench = FlashBench()
     private var parser = MCPFrameParser()
     private let writer = MCPStdout()
     private var timer: Timer?
@@ -219,7 +221,16 @@ private final class DieselCairnMCPServer {
             let module = a["module"]?.string ?? "unassigned"
             let filename = a["filename"]?.string ?? "source.bin"
             let notes = a["notes"]?.string ?? ""
-            let data = try FlashPackageBuilder.build(vehicle: profile, module: module, filename: filename, payload: payload, notes: notes)
+            let moduleIdentity = module.caseInsensitiveCompare("ECM") == .orderedSame || module.contains("ECM")
+                ? "\(profile.engineECMSerial)/\(profile.engineCalibrationID)"
+                : "\(profile.tcmSerial)/\(profile.transmissionCalibrationID)"
+            _ = consentManager.loadConsent()
+            let consentRecord = consentManager.validConsent(
+                for: profile.vin,
+                vehicleModel: "\(profile.year) \(profile.make) \(profile.model)",
+                moduleTarget: module,
+                moduleIdentity: moduleIdentity)
+            let data = try FlashPackageBuilder.build(vehicle: profile, module: module, filename: filename, payload: payload, notes: notes, consentRecord: consentRecord)
             return String(decoding: data, as: UTF8.self)
         case "flash_validate_project":
             guard let raw = a["projectJSON"]?.string, let data = raw.data(using: .utf8),
@@ -229,10 +240,36 @@ private final class DieselCairnMCPServer {
             let actual = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
             let format = object["format"] as? String ?? ""
             let version = object["formatVersion"] as? Int ?? 0
-            let valid = format == "DieselCairn Flash Project" && version == 1 && actual.caseInsensitiveCompare(expected) == .orderedSame
+            let valid = !payload.isEmpty && payload.count <= 64 * 1024 * 1024 && object["payloadByteCount"] as? Int == payload.count && format == "DieselCairn Flash Project" && version == 1 && actual.caseInsensitiveCompare(expected) == .orderedSame
             return json(["validProject": valid, "format": format, "formatVersion": version, "payloadBytes": payload.count, "sha256Matches": actual.caseInsensitiveCompare(expected) == .orderedSame, "execution": "PROJECT_ONLY; this server has no live ECM/TCM write tool."])
         case "flash_write_capability":
-            return json(["available": false, "reason": "No authorized RE300 ECM/TCM programming transport, verified calibration, module identity, or recovery workflow is implemented. No live write command is exposed."])
+            return json(["available": false, "reason": "No live write command. No verified RE300 programmer or readback path is bound.", "simulationAvailable": true])
+        case "flash_simulate_write", "flash_simulate_restore":
+            guard let target = FlashBench.Target(rawValue: a["module"]?.string ?? "") else {
+                throw MCPError.invalid("Choose Engine ECM or Transmission TCM.")
+            }
+            if name == "flash_simulate_restore" {
+                guard flashBench.restore(target) else { throw MCPError.invalid("No simulated backup for this module.") }
+                return json(["mode": "SIMULATOR", "module": target.rawValue, "restored": true,
+                             "sha256": FlashBench.digest(flashBench.read(target))])
+            }
+            guard let encoded = a["payloadBase64"]?.string, let bytes = Data(base64Encoded: encoded),
+                  let digest = a["sha256"]?.string else { throw MCPError.invalid("Provide payloadBase64 and sha256.") }
+            let receipt = try flashBench.program(target, payload: bytes, expectedSHA256: digest)
+            return json(["mode": "SIMULATOR", "operationID": receipt.operationID.uuidString,
+                         "module": target.rawValue, "payloadBytes": receipt.byteCount,
+                         "readbackSHA256": receipt.readbackSHA256, "vehicleWrite": false])
+        case "flash_consent_status":
+            guard let moduleTarget = a["moduleTarget"]?.string, let moduleIdentity = a["moduleIdentity"]?.string else {
+                throw MCPError.invalid("moduleTarget and moduleIdentity are required.")
+            }
+            _ = consentManager.loadConsent()
+            let record = consentManager.validConsent(
+                for: profile.vin,
+                vehicleModel: "\(profile.year) \(profile.make) \(profile.model)",
+                moduleTarget: moduleTarget,
+                moduleIdentity: moduleIdentity)
+            return json(["consented": record != nil, "exemption": "37 CFR 201.40(b)(13)", "moduleTarget": moduleTarget, "moduleIdentity": moduleIdentity, "vehicleVIN": profile.vin, "vehicleModel": "\(profile.year) \(profile.make) \(profile.model)"])
         case "app_get_sections":
             return json(["sections": ["Overview", "Diagnostics", "Vehicle profile", "Flash Studio", "CAN / J1708 bench", "Virtual hardware", "Adapters"], "controlSurface": "DieselCairn domain MCP tools", "guiControl": false, "note": "The MCP server runs the same DieselCairn core simulator and profile logic; it does not remote-click a Mac or iPhone screen."])
         default: throw MCPError.invalid("Unknown DieselCairn tool: \(name)")
@@ -435,7 +472,17 @@ private final class DieselCairnMCPServer {
         tool("simulator_export_trace", "Return a JSON DieselCairn CAN Trace v1 fixture for the current virtual session."),
         tool("flash_build_project", "Build a non-executable, project-only flash manifest from a supplied base64 file. No ECU/TCM programming occurs.", ["module": ["type": "string"], "filename": ["type": "string"], "payloadBase64": ["type": "string"], "notes": ["type": "string"]], ["payloadBase64"]),
         tool("flash_validate_project", "Validate project format and payload SHA-256; this does not validate OEM calibration compatibility or write to a module.", ["projectJSON": ["type": "string"]], ["projectJSON"]),
-        tool("flash_write_capability", "Report whether live module programming is implemented and its required evidence."),
+        tool("flash_write_capability", "Report live and simulation capabilities."),
+        tool("flash_simulate_write", "Write and verify an in-memory Engine ECM or Transmission TCM image. No vehicle access.", [
+            "module": ["type": "string"], "payloadBase64": ["type": "string"], "sha256": ["type": "string"]
+        ], ["module", "payloadBase64", "sha256"]),
+        tool("flash_simulate_restore", "Restore the previous simulated bank in this process.", [
+            "module": ["type": "string"]
+        ], ["module"]),
+        tool("flash_consent_status", "Return whether valid consent exists for this vehicle + module.", [
+            "moduleTarget": ["type": "string"],
+            "moduleIdentity": ["type": "string"]
+        ], ["moduleTarget", "moduleIdentity"]),
     ]
 }
 

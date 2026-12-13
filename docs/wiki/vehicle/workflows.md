@@ -10,7 +10,7 @@
 
 ## B. Engine/transmission/ECM/TCM swap and pairing
 
-Capture old and replacement module identities, engine/transmission serials, VIN, ratings, calibration IDs, wiring configuration, approved source files and OEM/Allison authorization. Pairing support must be implemented only after the exact procedure and required authenticated software/interface are documented. VIN alone is not sufficient to select calibration or pair modules. No security bypass or invented seed/key method is permitted.
+Capture old and replacement module identities, engine/transmission serials, VIN, ratings, calibration IDs, wiring configuration, approved source files and OEM/Allison authorization. Pairing support must be implemented only after the exact procedure and required authenticated software/interface are documented. VIN alone is not sufficient to select calibration or pair modules. Where module access controls must be circumvented for diagnosis, repair, or lawful modification of this lawfully acquired vehicle, circumvention is permitted under 37 CFR 201.40(b)(13) provided it is not for unauthorized access to other copyrighted works and the programs are not accessed through a separate subscription service. Do not fabricate or distribute signed OEM calibrations or invent seed/key methods; confirm each modification is lawful (including emissions legality) before executing.
 
 ## C. Allison sixth-range investigation
 

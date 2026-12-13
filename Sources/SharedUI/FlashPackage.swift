@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 import CryptoKit
+import DieselCairnCore
 import DieselCairnModels
 
 public struct FlashProjectManifest: Codable {
@@ -16,6 +17,7 @@ public struct FlashProjectManifest: Codable {
     public let sha256: String
     public let payloadBase64: String
     public let executionProfile: String
+    public let consentReference: String?
     public let status: String
     public let notes: String
 }
@@ -77,12 +79,13 @@ public struct CanTraceFixture: Codable {
 }
 
 public enum FlashPackageBuilder {
-    public static func build(vehicle: VehicleProfile, module: String, filename: String, payload: Data, notes: String) throws -> Data {
+    public static func build(vehicle: VehicleProfile, module: String, filename: String, payload: Data, notes: String, consentRecord: FlashConsentRecord? = nil) throws -> Data {
         let manifest = FlashProjectManifest(
             format: "DieselCairn Flash Project", formatVersion: 1, projectID: UUID(), createdAt: .now,
             vehicle: vehicle, module: module, sourceFileName: filename, payloadByteCount: payload.count,
             sha256: SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined(),
             payloadBase64: payload.base64EncodedString(), executionProfile: "UNASSIGNED",
+            consentReference: consentRecord.map { "\($0.exemption) v\($0.version) given \(ISO8601DateFormatter().string(from: $0.consentGivenAt)) for \($0.moduleTarget) \($0.moduleIdentity)" },
             status: "PROJECT_ONLY — requires verified RE300 module identity, authorized calibration compatibility, and a validated transport profile",
             notes: notes
         )

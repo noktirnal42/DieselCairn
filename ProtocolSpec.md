@@ -18,7 +18,7 @@ J1708 is not generic RS-485. Use a J1708-compliant dominant/recessive transceive
 
 ## Evidence and status
 
-The previous draft contained invented PGNs (for example `0x0CFF` for engine speed), decimal SPNs written as hexadecimal fragments, a nonexistent `0x27G` PGN, and generic seed/key and CRC claims that were not tied to an observed RE300 module. Those entries are withdrawn. No writes, flash commands, security algorithms, or vehicle-specific parameter availability are established by the source tree today.
+The previous draft contained invented PGNs (for example `0x0CFF` for engine speed), decimal SPNs written as hexadecimal fragments, a nonexistent `0x27G` PGN, and generic seed/key and CRC claims that were not tied to an observed RE300 module. Those entries are withdrawn. Writes, flash commands, security algorithms, and vehicle-specific parameter availability are not established by the source tree today and require target-specific evidence before live use. See the [vehicle software exemption and its limits](docs/COMPLIANCE_DMCA_1201.md).
 
 Standard J1939 broadcast definitions below are protocol references, not proof that this bus transmits them, that the MaxxForce calibration uses them, or that an Allison TCM exposes equivalent data. Every live mapping must be confirmed against a captured frame from this bus, module identity, the licensed/authoritative J1939 data dictionary, and service information for the identified module.
 
@@ -43,13 +43,13 @@ The app must support a distinct ECM and TCM diagnostic record, including module 
 
 ## ECM/TCM pairing and calibration changes
 
-Pairing after engine/transmission/module swaps is a first-class RE300 service workflow, but exact procedures depend on the installed engine family/rating, ECM, TCM generation, transmission serial number, vehicle configuration, and manufacturer support. The app must record old/new module identifiers, original and replacement calibration IDs, VIN and serials, the approved source file, and results. It must not synthesize pairing credentials, bypass authentication, or guess a calibration from VIN alone.
+Pairing after engine/transmission/module swaps is a first-class RE300 service workflow, but exact procedures depend on the installed engine family/rating, ECM, TCM generation, transmission serial number, vehicle configuration, and manufacturer support. The app must record old/new module identifiers, original and replacement calibration IDs, VIN and serials, the approved source file, and results. It must not synthesize pairing credentials, copy proprietary authentication or traffic, or guess a calibration from VIN alone. Where circumventing module access controls is a necessary step for diagnosis, repair, or lawful modification, document the bypass and its lawful purpose (37 CFR 201.40(b)(13)); confirm the modification is lawful (including emissions legality) before executing.
 
 ## Sixth range investigation
 
 Sixth-range availability is a compatibility and authorization check, not a generic flag write. Allison service information says 1000/2000 Series units built after 2006-06-28 have the necessary internal hardware, subject to specific N/V ratio requirements; 3000/4000 Series can achieve six speeds. Allison also requires OEM approval for a maximum gear-range increase, with additional requirements for approved tire speed rating, VIN/transmission serial, vehicle acknowledgement, and potentially speed limiting. Some OEMs are restricted to five-speed service releases. DieselCairn must identify the actual transmission and TCM and show the applicable approval/evidence before it creates an authorized programming plan.
 
-No sixth-gear toggle, proprietary calibration edit, security bypass, or write routine is implemented in this repository. The simulator may demonstrate the workflow and will label its state as simulated.
+No sixth-gear toggle, proprietary calibration edit, or write routine is implemented in this repository. See the [vehicle software exemption and its limits](docs/COMPLIANCE_DMCA_1201.md). The simulator may demonstrate the workflow and will label its state as simulated.
 
 ## Flash project requirements
 

@@ -4,7 +4,7 @@
 
 - Boot receive-only on each link, independent of host state.
 - Report device identity, firmware hash/version, capabilities, per-link health, timing mode, transmit interlock and errors.
-- J1939/CAN receive/transmit through a validated CAN controller/transceiver; transmit requires the local arm and an explicit bench mode.
+- J1939/CAN receive/transmit through a validated CAN controller/transceiver; transmit requires the local arm and an explicit bench mode. See the [vehicle software exemption and its limits](https://www.law.cornell.edu/cfr/text/37/201.40#b_13).
 - J1708/J1587 uses a dedicated PHY and MCU-side real-time access timing, echo compare/collision response, retry bounds, message checksums and capture timestamps.
 - Preserve strict network tags: J1939 event is CAN ID/data; J1587 event is raw MID/PID/data/checksum bytes.
 - Watchdog, brownout and disconnect recover to listen-only.

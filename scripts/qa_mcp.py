@@ -75,7 +75,7 @@ try:
     )
     assert frame["accepted"]
     j1587 = call(6, "simulator_send_j1587", {"mid": 128, "data": [16, 42]})
-    assert j1587["bytes"] == "80 10 2A 45"
+    assert j1587["bytes"] == "80 10 2A 46"
 
     invalid_calls = [
         ("simulator_send_frame", {"pgn": 61444, "sourceAddress": 0, "priority": 256, "payload": [255] * 8}),
@@ -119,6 +119,15 @@ try:
     assert valid["validProject"] and valid["payloadBytes"] == len(payload)
     capability = call(20, "flash_write_capability")
     assert capability["available"] is False and "no live write command" in capability["reason"].lower()
+    names = {tool["name"] for tool in tools}
+    assert names.isdisjoint({"flash_record_consent", "flash_prepare_write", "flash_execute_write"})
+    result = call(21, "flash_simulate_write", project)
+    assert result["mode"] == "SIMULATOR" and result["vehicleWrite"] is False
+    assert result["readbackSHA256"] == project["sha256"]
+    restored = call(22, "flash_simulate_restore", {"module": project["module"]})
+    assert restored["restored"] and restored["sha256"] != project["sha256"]
+    project["payloadByteCount"] += 1
+    assert not call(23, "flash_validate_project", {"projectJSON": json.dumps(project)})["validProject"]
     print("PASS: MCP initialization, virtual J1939/J1587/BAM, SPN/FMI injection and simulator clear, validation boundaries, flash manifest integrity, and write boundary")
 finally:
     server.terminate()

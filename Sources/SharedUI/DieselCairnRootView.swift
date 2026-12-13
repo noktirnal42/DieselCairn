@@ -35,6 +35,7 @@ private enum AppPage: String, CaseIterable, Identifiable {
 public struct DieselCairnRootView: View {
     private let simulationTimer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     @StateObject private var connection = ConnectionManager()
+    @StateObject private var consentManager = FlashConsentManager()
 #if os(iOS)
     @State private var navigationPath: [AppPage] = []
 #else
@@ -103,6 +104,7 @@ public struct DieselCairnRootView: View {
                 profile = restored
             }
             profileLoaded = true
+            _ = consentManager.loadConsent()
         }
         .onChange(of: profile) { updated in persistProfile(updated) }
     }
@@ -148,7 +150,7 @@ public struct DieselCairnRootView: View {
             case .vehicle: VehicleProfileView(profile: $profile)
             case .library: DocumentLibraryView(profile: profile)
             case .letters: RangeRequestLetterView(profile: profile)
-            case .flash: FlashStudioView(profile: profile)
+            case .flash: FlashStudioView(profile: profile, consentManager: consentManager)
             case .bench: BenchSimulatorView(sim: connection.simulator)
             case .hardware: VirtualHardwareView(sim: connection.simulator)
             case .adapters:
@@ -926,6 +928,8 @@ private struct BenchMetric: View {
 
 private struct FlashStudioView: View {
     let profile: VehicleProfile
+    @ObservedObject var consentManager: FlashConsentManager
+    @State private var bench = FlashBench()
     @State private var module = "Engine ECM"
     @State private var fileName = ""
     @State private var payload: Data?
@@ -935,6 +939,78 @@ private struct FlashStudioView: View {
     @State private var showingExporter = false
     @State private var packageDocument = FlashPackageDocument()
     @State private var packageError: String?
+    @State private var showingConsent = false
+    @State private var consentStatus = ""
+    @State private var simulationResult: String?
+
+    private var moduleTarget: String { module }
+    private var moduleIdentity: String {
+        module == "Engine ECM"
+            ? (profile.engineECMSerial.isEmpty ? "" : "\(profile.engineECMSerial)/\(profile.engineCalibrationID)")
+            : (profile.tcmSerial.isEmpty ? "" : "\(profile.tcmSerial)/\(profile.transmissionCalibrationID)")
+    }
+    private var vehicleModel: String { "\(profile.year) \(profile.make) \(profile.model)" }
+
+    private var consentCard: some View {
+        let valid = validConsentForCurrent
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionEyebrow(text: "DMCA 1201 consent · 37 CFR 201.40(b)(13)")
+            if let valid {
+                Label("Consent recorded for \(moduleTarget) \(moduleIdentity).", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(DieselCairnBrand.success)
+                Text("Purpose: \(valid.lawfulPurpose.rawValue) · given \(ISO8601DateFormatter().string(from: valid.consentGivenAt))")
+                    .font(.caption).foregroundStyle(.white.opacity(0.6))
+                Button("Revoke consent") {
+                    do { try consentManager.clearConsent(); consentStatus = "Consent revoked." }
+                    catch { consentStatus = "Revoke failed: \(error.localizedDescription)" }
+                }
+                .buttonStyle(.bordered).tint(DieselCairnBrand.accent).controlSize(.small)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("No consent on file for this vehicle + module.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(DieselCairnBrand.accent)
+                    Text("Enter VIN, module serial and calibration ID to record an acknowledgment. Saving replaces the previous record. This does not authorize a live write.")
+                        .font(.caption).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true)
+                    Button("Record consent…") { showingConsent = true }
+                        .disabled(profile.vin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || moduleIdentity.isEmpty || moduleIdentity.hasSuffix("/"))
+                        .buttonStyle(.borderedProminent).tint(DieselCairnBrand.actionFill).controlSize(.small)
+                }
+            }
+            if !consentStatus.isEmpty {
+                Text(consentStatus).font(.caption2).foregroundStyle(.white.opacity(0.6)).padding(.top, 4)
+            }
+        }
+        .padding(12)
+        .background(DieselCairnBrand.panel.opacity(0.4))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var simulationSection: some View {
+        SurfaceCard {
+            SectionEyebrow(text: "Flash simulation · memory only")
+            Text("The simulated module resets when you leave Flash Studio. No vehicle data is written.")
+            HStack {
+                Button("Simulate flash") {
+                    guard let payload, let target = FlashBench.Target(rawValue: module) else { return }
+                    do {
+                        let receipt = try bench.program(target, payload: payload, expectedSHA256: FlashBench.digest(payload))
+                        simulationResult = "Simulated \(module) · \(receipt.byteCount) bytes verified · \(receipt.readbackSHA256)"
+                    } catch { simulationResult = error.localizedDescription }
+                }.disabled(payload?.isEmpty != false)
+                Button("Restore simulation") {
+                    guard let target = FlashBench.Target(rawValue: module) else { return }
+                    simulationResult = bench.restore(target) ? "Restored simulated \(module)." : "No backup for simulated \(module)."
+                }
+            }.buttonStyle(.bordered)
+            if let simulationResult { Text(simulationResult).font(.caption).textSelection(.enabled) }
+        }
+    }
+
+    private var validConsentForCurrent: FlashConsentRecord? {
+        consentManager.validConsent(
+            for: profile.vin, vehicleModel: vehicleModel,
+            moduleTarget: moduleTarget, moduleIdentity: moduleIdentity)
+    }
 
     var body: some View {
         ScrollView {
@@ -950,6 +1026,7 @@ private struct FlashStudioView: View {
                     Text(module == "Engine ECM" ? "ECM ID: \(profile.engineECMSerial.isEmpty ? "not recorded" : profile.engineECMSerial)  ·  Cal: \(profile.engineCalibrationID.isEmpty ? "not recorded" : profile.engineCalibrationID)" : "TCM ID: \(profile.tcmSerial.isEmpty ? "not recorded" : profile.tcmSerial)  ·  Cal: \(profile.transmissionCalibrationID.isEmpty ? "not recorded" : profile.transmissionCalibrationID)")
                         .font(.caption).foregroundStyle(.white.opacity(0.55)).textSelection(.enabled)
                 }
+                consentCard
                 SurfaceCard {
                     SectionEyebrow(text: "Source image")
                     HStack {
@@ -968,6 +1045,7 @@ private struct FlashStudioView: View {
                     }
                     if let importError { Text(importError).font(.caption).foregroundStyle(DieselCairnBrand.accent) }
                 }
+                simulationSection
                 SurfaceCard {
                     SectionEyebrow(text: "Build project")
                     TextField("Operator notes, source, and intended service action", text: $notes, axis: .vertical).lineLimit(3...6).textFieldStyle(.roundedBorder).padding(.top, 6)
@@ -978,12 +1056,25 @@ private struct FlashStudioView: View {
                 }
                 SurfaceCard {
                     Label("Project is not yet an executable flash program", systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(DieselCairnBrand.accent)
-                    Text("Live writes remain gated on confirmed ECM/TCM identity, a matching authorized calibration, documented module programming protocol, supported adapter firmware, recovery procedure, and validated bench/vehicle tests. A VIN alone cannot establish calibration compatibility.")
+                    Text("Live writes require a verified module, compatible calibration, supported programmer and tested recovery procedure. A VIN or operator acknowledgment alone cannot establish compatibility or legality.")
                         .font(.subheadline).foregroundStyle(.white.opacity(0.66)).padding(.top, 6)
                 }
             }.padding(26).frame(maxWidth: 900).frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Flash Studio")
+        .onChange(of: module) { _ in
+            simulationResult = nil
+            consentStatus = ""
+        }
+        .sheet(isPresented: $showingConsent) {
+            FlashConsentView(
+                consentManager: consentManager,
+                vehicleVIN: profile.vin,
+                vehicleModel: vehicleModel,
+                moduleTarget: moduleTarget,
+                moduleIdentity: moduleIdentity
+            )
+        }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
             do {
                 guard let url = try result.get().first else { return }
@@ -991,6 +1082,7 @@ private struct FlashStudioView: View {
                 defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
                 let data = try Data(contentsOf: url, options: .mappedIfSafe)
                 guard data.count <= 64 * 1024 * 1024 else { throw ImportFailure.tooLarge }
+                simulationResult = nil
                 payload = data
                 fileName = url.lastPathComponent
                 importError = nil
@@ -1004,7 +1096,9 @@ private struct FlashStudioView: View {
     private func buildPackage() {
         guard let payload else { return }
         do {
-            packageDocument = FlashPackageDocument(data: try FlashPackageBuilder.build(vehicle: profile, module: module, filename: fileName, payload: payload, notes: notes))
+            packageDocument = FlashPackageDocument(data: try FlashPackageBuilder.build(
+                vehicle: profile, module: module, filename: fileName, payload: payload, notes: notes,
+                consentRecord: validConsentForCurrent))
             packageError = nil
             showingExporter = true
         } catch { packageError = error.localizedDescription }

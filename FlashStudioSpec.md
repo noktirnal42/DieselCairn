@@ -13,6 +13,10 @@ Flash Studio is the companion project builder and future programming workspace f
 
 The JSON package is a project container only. It is not currently executable or accepted by an OEM programming tool. It may contain licensed/proprietary material and must not be checked into Git.
 
+The app and MCP server each have independent, volatile ECM and TCM banks. The MCP tools `flash_simulate_write` and `flash_simulate_restore` operate only within one server process. The app records operator acknowledgments locally. No MCP tool grants consent or issues live writes.
+
+For necessary circumvention, document the specific vehicle function, purpose, exclusions and independent legality of the proposed modification. See the [dated exemption review](docs/COMPLIANCE_DMCA_1201.md). Access rights do not determine whether a signed image can safely or lawfully be changed.
+
 ## Required next features
 
 - Parse supported Navistar OEM packages and Allison calibration packages only after file formats and licensing permit.
@@ -26,11 +30,11 @@ The JSON package is a project container only. It is not currently executable or 
 
 ## Target-specific facts required
 
-Before creating executable procedures, document the exact ECM and TCM hardware/software generations, original calibration IDs, manufacturer-supported file acquisition route, container layout, authenticity checks, programming service/protocol, required credentials or OEM workflow, timing/flow-control, erase/program granularity, recovery/boot behavior, power requirements, and post-flash checks. The first implementation must use manufacturer-authorized source files and procedures for this exact vehicle configuration.
+Before creating executable procedures, document the exact ECM and TCM hardware/software generations, original calibration IDs, manufacturer-supported file acquisition route, container layout, authenticity checks, programming service/protocol, required credentials or OEM workflow, timing/flow-control, erase/program granularity, recovery/boot behavior, power requirements, and post-flash checks. Verify rights to the source files and validate the procedure for this exact vehicle configuration.
 
 ## Sixth-range (6th gear) enablement — core capability
 
-Sixth-range enablement for the Allison MD3060 is a **core DieselCairn capability**. The workflow uses the same factory mechanism (TCM calibration update via RP1210/USB-NR) with a guided, verified, reversible process.
+Sixth-range enablement for an eligible Allison MD3060 is a planned workflow. The workflow uses the same factory mechanism (TCM calibration update via RP1210/USB-NR) with a guided, verified, reversible process.
 
 ### Assessment workflow (evidence collector + eligibility gate)
 

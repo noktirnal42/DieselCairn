@@ -14,7 +14,7 @@
 ## Not yet complete or proven
 
 - J1939 RTS/CTS, transmit BAM/pacing/timeouts, full diagnostics and request behavior for exact PB305 modules.
-- Live diagnostic clear, actuator/regen controls, and target-specific ECM/TCM programming are not implemented; current fault injection and clear controls only affect the isolated simulator.
+- Live diagnostic clear, actuator/regen controls, and target-specific ECM/TCM programming are not implemented; current fault injection and clear controls only affect the isolated simulator. See the [vehicle software exemption and its limits](https://www.law.cornell.edu/cfr/text/37/201.40#b_13).
 - Complete GUI J1708/J1587 simulator controls and common two-link event model.
 - J1708 adapter firmware and physical simulator-node firmware.
 - Dual-link reviewed schematic, board, verified parts list and HIL hardware.
