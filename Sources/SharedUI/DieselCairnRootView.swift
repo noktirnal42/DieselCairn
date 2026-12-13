@@ -1027,6 +1027,7 @@ private struct FlashStudioView: View {
                         .font(.caption).foregroundStyle(.white.opacity(0.55)).textSelection(.enabled)
                 }
                 consentCard
+                if module == "Engine ECM" { SurfaceCard { NavKalView(profile: profile) } }
                 SurfaceCard {
                     SectionEyebrow(text: "Source image")
                     HStack {

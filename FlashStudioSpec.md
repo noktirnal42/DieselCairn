@@ -81,3 +81,7 @@ ECM/TCM pairing is a **core DieselCairn capability**. When an ECM or TCM is repl
 - Bench validation (dry-run) before vehicle write
 - Post-write verification (identity, fault scan, handshake)
 - Signed operation log with rollback path
+
+## Operator-assisted NavKal workflow
+
+[NavKal handoff](docs/NAVKAL_HANDOFF.md) uses a minimal worksheet and a separate self-reported result. An operator report must never set live write capability, mark hardware readback verified or replace the stored vehicle identity. The workflow has no programming payload or MCP write surface.

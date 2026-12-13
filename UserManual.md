@@ -70,3 +70,7 @@ When the implementation is ready, validate the app on this Mac and the user's ph
 - **Project cannot be flashed:** expected until an exact module/file/profile match and validated writer are available. Assess the legality of each modification separately, including emissions compliance.
 
 See `ProtocolSpec.md`, `HardwareDesign.md`, `AdapterProtocol.md`, and `FlashStudioSpec.md` for engineering requirements and evidence status.
+
+### Engine ECM service worksheet
+
+For a 2009 RE300 MaxxForce DT, see the [NavKal handoff](docs/NAVKAL_HANDOFF.md). The Windows assistant compares operator-entered identifiers. Physical programming stays in the OEM application.
